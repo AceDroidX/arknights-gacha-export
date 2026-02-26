@@ -27,6 +27,7 @@
 4. 非交互式模式：
    - `update --game <arknights|endfield> --mode <incremental|full> --token <TOKEN>`
    - `export --game <arknights|endfield> --uid <UID> --format <xlsx|csv> --output-dir <DIR>`
+   - `--lang <zh|en>` 可覆盖系统语言自动检测
 5. 自动构建与发布：
    - GitHub Actions 构建 Windows/Linux/Android（x64/arm64）。
    - 打 tag 后自动发布 Release 并上传构建产物。

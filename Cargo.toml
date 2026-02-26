@@ -7,8 +7,9 @@ edition = "2024"
 anyhow = "1.0"
 chrono = "0.4"
 clap = { version = "4.5", features = ["derive"] }
-reqwest = { version = "0.11", features = ["json", "rustls-tls", "cookies"] }
-rust_xlsxwriter = "0.68"
+reqwest = { version = "0.13", features = ["json", "cookies", "query"] }
+rust_xlsxwriter = "0.93"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
+sys-locale = "0.3"
+tokio = { version = "1.49", features = ["macros", "rt-multi-thread"] }

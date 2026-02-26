@@ -1,10 +1,12 @@
 mod api;
+mod i18n;
 mod model;
 mod storage;
 
 use anyhow::{anyhow, Context, Result};
 use api::{arknights, endfield};
 use clap::{Parser, Subcommand, ValueEnum};
+use i18n::{I18n, Lang};
 use model::{ArknightsRecord, EndfieldCharRecord, EndfieldWeaponRecord};
 use rust_xlsxwriter::{Format, Workbook};
 use std::cmp::Ordering;
@@ -35,6 +37,8 @@ enum ActionChoice {
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
+    #[arg(long, value_enum)]
+    lang: Option<LangArg>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -77,16 +81,27 @@ enum FormatArg {
     Csv,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum LangArg {
+    Zh,
+    En,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    println!("=== 明日方舟抽卡记录导出 ===");
     let cli = Cli::parse();
+    let lang = cli.lang.map(|value| match value {
+        LangArg::Zh => Lang::Zh,
+        LangArg::En => Lang::En,
+    });
+    let i18n = I18n::new(lang);
+    println!("{}", i18n.title());
 
     let client = reqwest::Client::builder()
         .user_agent("arknights-gacha-export/0.1")
         .cookie_store(true)
         .build()
-        .context("初始化 HTTP 客户端失败")?;
+        .context(i18n.err_init_http())?;
 
     let mut storage_data = storage::load_storage()?;
 
@@ -110,6 +125,7 @@ async fn main() -> Result<()> {
                 game,
                 mode,
                 &token,
+                &i18n,
             )
             .await?;
         }
@@ -127,52 +143,62 @@ async fn main() -> Result<()> {
                 FormatArg::Xlsx => ExportFormat::Xlsx,
                 FormatArg::Csv => ExportFormat::Csv,
             };
-            run_export(&storage_data, game, &uid, format, &output_dir)?;
+            run_export(&storage_data, game, &uid, format, &output_dir, &i18n)?;
         }
         None => {
-            let action = prompt_action_choice()?;
+            let action = prompt_action_choice(&i18n)?;
             match action {
                 ActionChoice::Update => {
-                    let game = prompt_game_choice()?;
-                    let mode = prompt_export_mode()?;
-                    println!("首先在浏览器登录鹰角网络账号：");
+                    let game = prompt_game_choice(&i18n)?;
+                    let mode = prompt_export_mode(&i18n)?;
+                    println!("{}", i18n.account_token_intro_1());
                     println!("https://user.hypergryph.com/userInfo");
-                    println!("然后打开以下链接复制 content 里的内容（不含引号）并粘贴进程序中：");
+                    println!("{}", i18n.account_token_intro_2());
                     println!("https://web-api.hypergryph.com/account/info/hg");
-                    let account_token = prompt_input("请输入 <ACCOUNT_TOKEN>: ")?;
-                    run_update(&client, &mut storage_data, game, mode, &account_token).await?;
+                    let account_token = prompt_input(i18n.account_token_prompt(), &i18n)?;
+                    run_update(
+                        &client,
+                        &mut storage_data,
+                        game,
+                        mode,
+                        &account_token,
+                        &i18n,
+                    )
+                    .await?;
                 }
                 ActionChoice::Export => {
-                    let game = prompt_game_choice()?;
+                    let game = prompt_game_choice(&i18n)?;
                     match game {
                         GameChoice::Arknights => {
                             let users = storage::list_arknights_users(&storage_data);
                             if users.is_empty() {
-                                return Err(anyhow!("本地没有明日方舟记录，请先更新本地抽卡记录"));
+                                return Err(anyhow!(i18n.err_no_local_arknights()));
                             }
-                            let (uid, nick_name) = prompt_user_choice(&users)?;
-                            let format = prompt_export_format()?;
+                            let (uid, nick_name) = prompt_user_choice(&users, &i18n)?;
+                            let format = prompt_export_format(&i18n)?;
                             export_arknights(
                                 &storage_data,
                                 &uid,
                                 nick_name.as_deref(),
                                 format,
                                 "data",
+                                &i18n,
                             )?;
                         }
                         GameChoice::Endfield => {
                             let users = storage::list_endfield_users(&storage_data);
                             if users.is_empty() {
-                                return Err(anyhow!("本地没有终末地记录，请先更新本地抽卡记录"));
+                                return Err(anyhow!(i18n.err_no_local_endfield()));
                             }
-                            let (uid, nick_name) = prompt_user_choice(&users)?;
-                            let format = prompt_export_format()?;
+                            let (uid, nick_name) = prompt_user_choice(&users, &i18n)?;
+                            let format = prompt_export_format(&i18n)?;
                             export_endfield(
                                 &storage_data,
                                 &uid,
                                 nick_name.as_deref(),
                                 format,
                                 "data",
+                                &i18n,
                             )?;
                         }
                     }
@@ -184,49 +210,52 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-fn prompt_game_choice() -> Result<GameChoice> {
-    println!("请选择游戏:");
-    println!("1. 明日方舟");
-    println!("2. 明日方舟：终末地");
-    let input = prompt_input("请输入序号: ")?;
+fn prompt_game_choice(i18n: &I18n) -> Result<GameChoice> {
+    println!("{}", i18n.select_game());
+    println!("{}", i18n.game_arknights());
+    println!("{}", i18n.game_endfield());
+    let input = prompt_input(i18n.prompt_index(), i18n)?;
     match input.trim() {
         "1" => Ok(GameChoice::Arknights),
         "2" => Ok(GameChoice::Endfield),
-        _ => Err(anyhow!("无效选择，请输入 1 或 2")),
+        _ => Err(anyhow!(i18n.err_invalid_choice())),
     }
 }
 
-fn prompt_export_mode() -> Result<ExportMode> {
-    println!("请选择导出方式:");
-    println!("1. 增量导出 (默认)");
-    println!("2. 全量导出");
-    print!("请输入序号 [默认 1]: ");
-    io::stdout().flush().context("刷新终端失败")?;
+fn prompt_export_mode(i18n: &I18n) -> Result<ExportMode> {
+    println!("{}", i18n.select_export_mode());
+    println!("{}", i18n.export_mode_incremental_default());
+    println!("{}", i18n.export_mode_full());
+    print!("{}", i18n.prompt_index_default());
+    io::stdout().flush().context(i18n.err_flush_stdout())?;
     let mut input = String::new();
     io::stdin()
         .read_line(&mut input)
-        .context("读取输入失败")?;
+        .context(i18n.err_read_input())?;
     match input.trim() {
         "" | "1" => Ok(ExportMode::Incremental),
         "2" => Ok(ExportMode::Full),
-        _ => Err(anyhow!("无效选择，请输入 1 或 2")),
+        _ => Err(anyhow!(i18n.err_invalid_choice())),
     }
 }
 
-fn prompt_action_choice() -> Result<ActionChoice> {
-    println!("请选择:");
-    println!("1. 更新本地抽卡记录");
-    println!("2. 导出本地抽卡记录");
-    let input = prompt_input("请输入序号: ")?;
+fn prompt_action_choice(i18n: &I18n) -> Result<ActionChoice> {
+    println!("{}", i18n.select_action());
+    println!("{}", i18n.action_update());
+    println!("{}", i18n.action_export());
+    let input = prompt_input(i18n.prompt_index(), i18n)?;
     match input.trim() {
         "1" => Ok(ActionChoice::Update),
         "2" => Ok(ActionChoice::Export),
-        _ => Err(anyhow!("无效选择，请输入 1 或 2")),
+        _ => Err(anyhow!(i18n.err_invalid_choice())),
     }
 }
 
-fn prompt_user_choice(users: &[(String, Option<String>)]) -> Result<(String, Option<String>)> {
-    println!("请选择 UID:");
+fn prompt_user_choice(
+    users: &[(String, Option<String>)],
+    i18n: &I18n,
+) -> Result<(String, Option<String>)> {
+    println!("{}", i18n.select_uid());
     for (index, (uid, nick)) in users.iter().enumerate() {
         match nick {
             Some(name) if !name.trim().is_empty() => {
@@ -235,32 +264,32 @@ fn prompt_user_choice(users: &[(String, Option<String>)]) -> Result<(String, Opt
             _ => println!("{}. {}", index + 1, uid),
         }
     }
-    let input = prompt_input("请输入序号: ")?;
+    let input = prompt_input(i18n.prompt_index(), i18n)?;
     let index: usize = input
         .trim()
         .parse()
-        .context("请输入有效数字")?;
+        .context(i18n.err_read_number())?;
     if index == 0 || index > users.len() {
-        return Err(anyhow!("无效选择，请输入列表中的序号"));
+        return Err(anyhow!(i18n.err_invalid_index()));
     }
     Ok(users[index - 1].clone())
 }
 
-fn prompt_export_format() -> Result<ExportFormat> {
-    println!("请选择导出格式:");
-    println!("1. xlsx (默认)");
-    println!("2. csv");
-    print!("请输入序号 [默认 1]: ");
-    io::stdout().flush().context("刷新终端失败")?;
+fn prompt_export_format(i18n: &I18n) -> Result<ExportFormat> {
+    println!("{}", i18n.select_export_format());
+    println!("{}", i18n.export_format_xlsx_default());
+    println!("{}", i18n.export_format_csv());
+    print!("{}", i18n.prompt_index_default());
+    io::stdout().flush().context(i18n.err_flush_stdout())?;
     let mut input = String::new();
     io::stdin()
         .read_line(&mut input)
-        .context("读取输入失败")?;
+        .context(i18n.err_read_input())?;
     let trimmed = input.trim();
     match trimmed {
         "" | "1" => Ok(ExportFormat::Xlsx),
         "2" => Ok(ExportFormat::Csv),
-        _ => Err(anyhow!("无效选择，请输入 1 或 2")),
+        _ => Err(anyhow!(i18n.err_invalid_choice())),
     }
 }
 
@@ -276,6 +305,7 @@ fn export_arknights(
     nick_name: Option<&str>,
     format: ExportFormat,
     output_dir: &str,
+    i18n: &I18n,
 ) -> Result<()> {
     let user = storage_data
         .gacha
@@ -286,7 +316,7 @@ fn export_arknights(
     records.sort_by(|a, b| compare_arknights_record(b, a));
     match format {
         ExportFormat::Csv => {
-            let path = build_export_path("明日方舟", uid, "csv", output_dir)?;
+            let path = build_export_path("明日方舟", uid, "csv", output_dir, i18n)?;
             let mut content = String::from(
                 "uid,nickName,poolId,poolName,charId,charName,rarity,isNew,gachaTs,pos\n",
             );
@@ -306,13 +336,13 @@ fn export_arknights(
                 );
                 content.push_str(&row);
             }
-            fs::write(&path, content).context("写入 CSV 失败")?;
-            println!("已导出 CSV: {}", path);
+            fs::write(&path, content).context(i18n.err_write_csv())?;
+            println!("{}", i18n.exported_csv(&path));
         }
         ExportFormat::Xlsx => {
-            let path = build_export_path("明日方舟", uid, "xlsx", output_dir)?;
-            export_arknights_xlsx(&path, uid, nick_name, &records)?;
-            println!("已导出 XLSX: {}", path);
+            let path = build_export_path("明日方舟", uid, "xlsx", output_dir, i18n)?;
+            export_arknights_xlsx(&path, uid, nick_name, &records, i18n)?;
+            println!("{}", i18n.exported_xlsx(&path));
         }
     }
     Ok(())
@@ -324,6 +354,7 @@ fn export_endfield(
     nick_name: Option<&str>,
     format: ExportFormat,
     output_dir: &str,
+    i18n: &I18n,
 ) -> Result<()> {
     let user = storage_data
         .gacha
@@ -334,7 +365,7 @@ fn export_endfield(
     rows.sort_by(|a, b| compare_endfield_row(b, a));
     match format {
         ExportFormat::Csv => {
-            let path = build_export_path("终末地", uid, "csv", output_dir)?;
+            let path = build_export_path("终末地", uid, "csv", output_dir, i18n)?;
             let mut content = String::from(
                 "uid,nickName,type,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId\n",
             );
@@ -361,13 +392,13 @@ fn export_endfield(
                 );
                 content.push_str(&row);
             }
-            fs::write(&path, content).context("写入 CSV 失败")?;
-            println!("已导出 CSV: {}", path);
+            fs::write(&path, content).context(i18n.err_write_csv())?;
+            println!("{}", i18n.exported_csv(&path));
         }
         ExportFormat::Xlsx => {
-            let path = build_export_path("终末地", uid, "xlsx", output_dir)?;
-            export_endfield_xlsx(&path, uid, nick_name, &rows)?;
-            println!("已导出 XLSX: {}", path);
+            let path = build_export_path("终末地", uid, "xlsx", output_dir, i18n)?;
+            export_endfield_xlsx(&path, uid, nick_name, &rows, i18n)?;
+            println!("{}", i18n.exported_xlsx(&path));
         }
     }
     Ok(())
@@ -382,10 +413,16 @@ fn escape_csv(value: &str) -> String {
     }
 }
 
-fn build_export_path(game_name: &str, uid: &str, ext: &str, output_dir: &str) -> Result<String> {
+fn build_export_path(
+    game_name: &str,
+    uid: &str,
+    ext: &str,
+    output_dir: &str,
+    i18n: &I18n,
+) -> Result<String> {
     let timestamp = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
     let filename = format!("{}_{}_{}.{}", game_name, uid, timestamp, ext);
-    fs::create_dir_all(output_dir).context("创建导出目录失败")?;
+    fs::create_dir_all(output_dir).context(i18n.err_create_export_dir())?;
     Ok(format!("{}/{}", output_dir.trim_end_matches('/'), filename))
 }
 
@@ -395,10 +432,11 @@ async fn run_update(
     game: GameChoice,
     mode: ExportMode,
     account_token: &str,
+    i18n: &I18n,
 ) -> Result<()> {
     match game {
         GameChoice::Arknights => {
-            println!("开始获取明日方舟抽卡记录...");
+            println!("{}", i18n.start_arknights());
             let auth = arknights::authenticate(client, account_token).await?;
             let categories = arknights::fetch_categories(
                 client,
@@ -421,7 +459,7 @@ async fn run_update(
             let stop_on_existing = mode == ExportMode::Incremental;
 
             for category in categories {
-                println!("拉取卡池: {} ({})", category.name, category.id);
+                println!("{}", i18n.pulling_pool(&category.name, &category.id));
                 let records = arknights::fetch_history(
                     client,
                     arknights::HistoryParams {
@@ -450,18 +488,15 @@ async fn run_update(
             );
             storage::save_storage(storage_data)?;
             let summary = storage::storage_summary(storage_data, &auth.uid, "arknights");
-            println!(
-                "导出完成: 新增 {} 条, 当前总数 {}",
-                added,
-                summary
-                    .get("total")
-                    .and_then(|value| value.as_u64())
-                    .unwrap_or(0)
-            );
-            println!("已写入 data/storage.json");
+            let total = summary
+                .get("total")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            println!("{}", i18n.update_done_arknights(added, total));
+            println!("{}", i18n.saved_storage("data/storage.json"));
         }
         GameChoice::Endfield => {
-            println!("开始获取终末地抽卡记录...");
+            println!("{}", i18n.start_endfield());
             let auth = endfield::authenticate(client, account_token).await?;
             let (existing_char_keys, existing_weapon_keys) = if mode == ExportMode::Incremental {
                 let char_keys: Option<HashSet<String>> = storage_data
@@ -482,7 +517,7 @@ async fn run_update(
 
             let mut char_records: Vec<EndfieldCharRecord> = Vec::new();
             for pool_type in endfield::default_char_pool_types() {
-                println!("拉取角色池类型: {}", pool_type);
+                println!("{}", i18n.pulling_char_pool_type(&pool_type));
                 let records = endfield::fetch_char_records(
                     client,
                     &auth.u8_token,
@@ -497,7 +532,7 @@ async fn run_update(
             let pool_map = endfield::fetch_weapon_pools(client, &auth.u8_token).await?;
             let mut weapon_records: Vec<EndfieldWeaponRecord> = Vec::new();
             for (pool_id, pool_name) in pool_map {
-                println!("拉取武器池: {} ({})", pool_name, pool_id);
+                println!("{}", i18n.pulling_weapon_pool(&pool_name, &pool_id));
                 let records = endfield::fetch_weapon_records(
                     client,
                     &auth.u8_token,
@@ -527,20 +562,19 @@ async fn run_update(
             );
             storage::save_storage(storage_data)?;
             let summary = storage::storage_summary(storage_data, &auth.uid, "endfield");
+            let total_char = summary
+                .get("char_total")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
+            let total_weapon = summary
+                .get("weapon_total")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0);
             println!(
-                "导出完成: 角色新增 {} 条, 武器新增 {} 条, 当前总数 角色 {} / 武器 {}",
-                added_char,
-                added_weapon,
-                summary
-                    .get("char_total")
-                    .and_then(|value| value.as_u64())
-                    .unwrap_or(0),
-                summary
-                    .get("weapon_total")
-                    .and_then(|value| value.as_u64())
-                    .unwrap_or(0)
+                "{}",
+                i18n.update_done_endfield(added_char, added_weapon, total_char, total_weapon)
             );
-            println!("已写入 data/storage.json");
+            println!("{}", i18n.saved_storage("data/storage.json"));
         }
     }
     Ok(())
@@ -552,6 +586,7 @@ fn run_export(
     uid: &str,
     format: ExportFormat,
     output_dir: &str,
+    i18n: &I18n,
 ) -> Result<()> {
     match game {
         GameChoice::Arknights => {
@@ -560,7 +595,7 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_arknights(storage_data, uid, nick_name, format, output_dir)?;
+            export_arknights(storage_data, uid, nick_name, format, output_dir, i18n)?;
         }
         GameChoice::Endfield => {
             let users = storage::list_endfield_users(storage_data);
@@ -568,7 +603,7 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_endfield(storage_data, uid, nick_name, format, output_dir)?;
+            export_endfield(storage_data, uid, nick_name, format, output_dir, i18n)?;
         }
     }
     Ok(())
@@ -609,6 +644,7 @@ fn export_arknights_xlsx(
     uid: &str,
     nick_name: Option<&str>,
     records: &[ArknightsRecord],
+    i18n: &I18n,
 ) -> Result<()> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
@@ -647,7 +683,7 @@ fn export_arknights_xlsx(
         worksheet.write_with_format(row, 9, record.pos, format)?;
     }
 
-    workbook.save(path).context("写入 XLSX 失败")?;
+    workbook.save(path).context(i18n.err_write_xlsx())?;
     Ok(())
 }
 
@@ -656,6 +692,7 @@ fn export_endfield_xlsx(
     uid: &str,
     nick_name: Option<&str>,
     rows: &[EndfieldExportRow],
+    i18n: &I18n,
 ) -> Result<()> {
     let mut workbook = Workbook::new();
     let worksheet = workbook.add_worksheet();
@@ -704,7 +741,7 @@ fn export_endfield_xlsx(
         row += 1;
     }
 
-    workbook.save(path).context("写入 XLSX 失败")?;
+    workbook.save(path).context(i18n.err_write_xlsx())?;
     Ok(())
 }
 
@@ -757,15 +794,15 @@ fn build_endfield_rows(user: &model::EndfieldUser) -> Vec<EndfieldExportRow> {
     rows
 }
 
-fn prompt_input(prompt: &str) -> Result<String> {
+fn prompt_input(prompt: &str, i18n: &I18n) -> Result<String> {
     print!("{}", prompt);
-    io::stdout().flush().context("刷新终端失败")?;
+    io::stdout().flush().context(i18n.err_flush_stdout())?;
     let mut input = String::new();
     io::stdin()
         .read_line(&mut input)
-        .context("读取输入失败")?;
+        .context(i18n.err_read_input())?;
     if input.trim().is_empty() {
-        return Err(anyhow!("输入不能为空"));
+        return Err(anyhow!(i18n.err_input_empty()));
     }
     Ok(input.trim().to_string())
 }

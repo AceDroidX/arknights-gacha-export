@@ -45,6 +45,7 @@ arknights-gacha-export export --game endfield --uid <UID> --format csv --output-
 - `--token`：账号 token
 - `--format`：`xlsx` 或 `csv`（默认 `xlsx`）
 - `--output-dir`：导出目录（默认 `data`）
+- `--lang`：`zh` 或 `en`（默认自动检测）
 
 ## 账号 token 获取方法
 
