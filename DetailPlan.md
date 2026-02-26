@@ -1,0 +1,159 @@
+# 详细实现计划
+
+目标：实现《明日方舟》(Arknights)与《明日方舟：终末地》(Arknights: Endfield)抽卡记录导出 CLI，支持本地存储、增量更新与去重。
+
+## 1. 目录与模块划分
+- `src/main.rs`: 命令行交互与流程调度。
+- `src/api/arknights.rs`: 明日方舟接口调用与分页逻辑。
+- `src/api/endfield.rs`: 终末地接口调用与分页逻辑。
+- `src/model.rs`: 统一的记录结构与存储结构定义。
+- `src/storage.rs`: 本地存储读写、去重、合并与备份逻辑。
+
+## 2. UX 与运行流程
+1. 启动程序，提示选择操作：
+   - 1. 更新本地抽卡记录
+   - 2. 导出本地抽卡记录
+2. 更新本地抽卡记录：
+   - 选择游戏（明日方舟/明日方舟：终末地）。
+   - 选择导出方式（增量/全量）。
+   - 输入 `<ACCOUNT_TOKEN>`。
+   - 根据选择调用对应接口拉取记录。
+   - 合并去重并写入 `data/storage.json`，同时备份到 `data/backup/storage-时间戳.json`。
+3. 导出本地抽卡记录：
+   - 选择游戏。
+   - 选择 UID（带 nickName 显示）。
+   - 选择导出格式（xlsx/csv，默认 xlsx）。
+   - 导出文件（文件名：`游戏名称_UID_时间戳.csv` 或 `游戏名称_UID_时间戳.xlsx`）。
+4. 非交互式模式：
+   - `update --game <arknights|endfield> --mode <incremental|full> --token <TOKEN>`
+   - `export --game <arknights|endfield> --uid <UID> --format <xlsx|csv> --output-dir <DIR>`
+5. 自动构建与发布：
+   - GitHub Actions 构建 Windows/Linux/Android（x64/arm64）。
+   - 打 tag 后自动发布 Release 并上传构建产物。
+
+## 3. 明日方舟接口链路
+1. `GET /user/info/v1/basic?token=<ACCOUNT_TOKEN>`：校验 token。
+2. `POST /user/oauth2/v2/grant`：换取 `OAUTH_TOKEN`。
+3. `GET /account/binding/v1/binding_list?token=<OAUTH_TOKEN>&appCode=arknights`：获取 UID。
+4. `POST /account/binding/v1/u8_token_by_uid`：换取 `U8_TOKEN`。
+5. `POST /user/api/role/login`：角色登录（可选，用于模拟网页流程）。
+6. `GET /user/api/inquiry/gacha/cate?uid=<UID>`：获取抽卡类别。
+7. `GET /user/api/inquiry/gacha/history`：按类别分页拉取。
+
+## 4. 明日方舟分页与游标
+- 首次请求只传 `uid`、`category`、`size`。
+- 若 `hasMore=true`，取当前页最后一条记录的 `pos` 与 `gachaTs` 作为下一页参数。
+- `pos` 表示同批次抽取内索引，需与 `gachaTs` 组合使用。
+
+## 5. 终末地接口链路
+- 使用账号 token 走与明日方舟相同的授权链路：
+  - `POST /user/oauth2/v2/grant`：换取 `OAUTH_TOKEN`。
+  - `GET /account/binding/v1/binding_list?token=<OAUTH_TOKEN>`：获取终末地 UID。
+  - `POST /account/binding/v1/u8_token_by_uid`：换取 `U8_TOKEN`。
+- 日志里的 WebView `u8_token` 作为备用来源。
+- 角色池：
+  - `GET /api/record/char?lang=zh-cn&pool_type=<POOL_TYPE>&token=<U8_TOKEN>&server_id=1`
+  - `hasMore=true` 时使用上一页最后一条 `seqId` 作为 `seq_id`。
+- 武器池：
+  - `GET /api/record/weapon/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表。
+  - 对每个 `pool_id` 调用 `GET /api/record/weapon`，同样用 `seq_id` 翻页。
+
+## 6. 数据模型设计
+### 6.1 存储文件结构（data/storage.json）
+```json
+{
+  "version": "1.0",
+  "gacha": {
+    "arknights": {
+      "<UID>": {
+        "lastUpdated": "2024-06-01T12:00:00Z",
+        "nickName": "<NICKNAME>",
+        "char": [
+          {
+            "poolId": "<POOL_ID>",
+            "poolName": "<POOL_NAME>",
+            "charId": "<CHAR_ID>",
+            "charName": "<CHAR_NAME>",
+            "rarity": 2,
+            "isNew": false,
+            "gachaTs": "1770697079082",
+            "pos": 0
+          }
+        ]
+      }
+    },
+    "endfield": {
+      "<UID>": {
+        "lastUpdated": "2024-06-01T12:00:00Z",
+        "nickName": "<NICKNAME>",
+        "char": [
+          {
+            "poolId": "special_1_0_3",
+            "poolName": "轻飘飘的信使",
+            "charId": "chr_0018_dapan",
+            "charName": "大潘",
+            "rarity": 5,
+            "isFree": false,
+            "isNew": false,
+            "gachaTs": "1770439342803",
+            "seqId": "212"
+          }
+        ],
+        "weapon": [
+          {
+            "poolId": "weponbox_1_0_1",
+            "poolName": "熔铸申领",
+            "weaponId": "wpn_lance_0003",
+            "weaponName": "寻路者道标",
+            "weaponType": "E_WeaponType_Lance",
+            "rarity": 4,
+            "isNew": false,
+            "gachaTs": "1769565182199",
+            "seqId": "60"
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+### 6.2 记录字段说明
+- `version`：结构版本号。
+- `gacha.arknights.<UID>`：按 UID 分组的明日方舟数据。
+- `gacha.arknights.<UID>.lastUpdated`：该 UID 的最后更新时间。
+- `gacha.arknights.<UID>.nickName`：该 UID 对应的昵称。
+- `gacha.arknights.<UID>.char[]`：该 UID 的明日方舟记录数组。
+- `gacha.endfield.<UID>`：按 UID 分组的终末地数据。
+- `gacha.endfield.<UID>.lastUpdated`：该 UID 的最后更新时间。
+- `gacha.endfield.<UID>.nickName`：该 UID 对应的昵称。
+- `gacha.endfield.<UID>.char[]`：该 UID 的终末地角色记录数组。
+- `gacha.endfield.<UID>.weapon[]`：该 UID 的终末地武器记录数组。
+
+### 6.3 去重策略（不写入文件）
+- 明日方舟：`poolId + charId + gachaTs + pos`
+- 终末地角色：`poolId + charId + gachaTs + seqId`
+- 终末地武器：`poolId + weaponId + gachaTs + seqId`
+
+## 7. 本地存储与增量策略
+- 读取 `data/storage.json`（不存在则创建）。
+- 增量流程：
+  1. 从接口拉取最新页开始。
+  2. 每页记录逐条检查是否已存在。
+  3. 可在出现“连续已存在记录达到阈值”时提前停止，或翻页到 `hasMore=false` 确保无遗漏。
+  4. 合并新记录并更新 `last_updated`。
+
+## 8. 错误处理与提示
+- 网络失败、token 无效、接口返回非 0 状态码：输出明确提示并退出。
+- 输出统计信息：本次新增条数、累计条数、导出路径。
+
+## 9. 预计依赖
+- `reqwest`：HTTP 客户端。
+- `serde`/`serde_json`：序列化。
+- `tokio`：异步运行时。
+- `clap`（可选）：命令行参数支持（如后续加入无交互模式）。
+
+## 10. 可选增强
+- 支持多 UID 选择（明日方舟账号绑定多角色时）。
+- 支持输出为 CSV。
+- 支持设置 `size` 与并发控制。
