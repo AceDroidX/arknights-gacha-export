@@ -300,7 +300,21 @@ token=<U8_TOKEN>
 
 ## 3. 角色抽卡记录
 
-### 3.1 拉取记录
+### 3.1 获取角色池列表
+- 方法：GET
+- URL：`https://ef-webview.hypergryph.com/api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1`
+- 响应字段（示例）：
+```json
+{
+  "code": 0,
+  "data": [
+    {"poolId": "joint_1_2_2", "poolName": "辉光庆典"}
+  ],
+  "msg": ""
+}
+```
+
+### 3.2 拉取记录
 - 方法：GET
 - URL：`https://ef-webview.hypergryph.com/api/record/char`
 - 必填 Query：
@@ -310,12 +324,14 @@ token=<U8_TOKEN>
   - `server_id=1`
 - 可选 Query（分页）：
   - `seq_id=<LAST_SEQ_ID>`
-- `pool_type` 取值（日志出现）：
+- `pool_type` 取值：
   - `E_CharacterGachaPoolType_Special`
   - `E_CharacterGachaPoolType_Standard`
   - `E_CharacterGachaPoolType_Beginner`
+  - `E_CharacterGachaPoolType_Joint`（对应 `poolId` 以 `joint_` 开头的卡池）
+- 说明：`pool_type` 可通过 `poolId` 前缀推断——例如 `joint_1_2_2` 对应 `E_CharacterGachaPoolType_Joint`。
 
-### 3.2 响应字段
+### 3.3 响应字段
 ```json
 {
   "code": 0,
@@ -339,7 +355,7 @@ token=<U8_TOKEN>
 }
 ```
 
-### 3.3 分页规则
+### 3.4 分页规则
 1. 首次请求不传 `seq_id`。
 2. 若 `hasMore=true`，取上一页 `list` 的最后一条记录的 `seqId`，作为下一页的 `seq_id`。
 3. 继续翻页直到 `hasMore=false`。

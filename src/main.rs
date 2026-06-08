@@ -39,6 +39,10 @@ struct Cli {
     command: Option<Commands>,
     #[arg(long, value_enum)]
     lang: Option<LangArg>,
+    #[arg(long, default_value_t = false)]
+    debug: bool,
+    #[arg(long, default_value_t = false)]
+    dry_run: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -126,6 +130,8 @@ async fn main() -> Result<()> {
                 mode,
                 &token,
                 &i18n,
+                cli.debug,
+                cli.dry_run,
             )
             .await?;
         }
@@ -143,7 +149,7 @@ async fn main() -> Result<()> {
                 FormatArg::Xlsx => ExportFormat::Xlsx,
                 FormatArg::Csv => ExportFormat::Csv,
             };
-            run_export(&storage_data, game, &uid, format, &output_dir, &i18n)?;
+            run_export(&storage_data, game, &uid, format, &output_dir, &i18n, cli.dry_run)?;
         }
         None => {
             let action = prompt_action_choice(&i18n)?;
@@ -163,6 +169,8 @@ async fn main() -> Result<()> {
                         mode,
                         &account_token,
                         &i18n,
+                        cli.debug,
+                        cli.dry_run,
                     )
                     .await?;
                 }
@@ -183,6 +191,7 @@ async fn main() -> Result<()> {
                                 format,
                                 "data",
                                 &i18n,
+                                cli.dry_run,
                             )?;
                         }
                         GameChoice::Endfield => {
@@ -199,6 +208,7 @@ async fn main() -> Result<()> {
                                 format,
                                 "data",
                                 &i18n,
+                                cli.dry_run,
                             )?;
                         }
                     }
@@ -306,6 +316,7 @@ fn export_arknights(
     format: ExportFormat,
     output_dir: &str,
     i18n: &I18n,
+    dry_run: bool,
 ) -> Result<()> {
     let user = storage_data
         .gacha
@@ -316,33 +327,41 @@ fn export_arknights(
     records.sort_by(|a, b| compare_arknights_record(b, a));
     match format {
         ExportFormat::Csv => {
-            let path = build_export_path("明日方舟", uid, "csv", output_dir, i18n)?;
-            let mut content = String::from(
-                "uid,nickName,poolId,poolName,charId,charName,rarity,isNew,gachaTs,pos\n",
-            );
-            for record in &records {
-                let row = format!(
-                    "{},{},{},{},{},{},{},{},{},{}\n",
-                    escape_csv(uid),
-                    escape_csv(nick_name.unwrap_or("")),
-                    escape_csv(&record.pool_id),
-                    escape_csv(&record.pool_name),
-                    escape_csv(&record.char_id),
-                    escape_csv(&record.char_name),
-                    record.rarity,
-                    record.is_new,
-                    escape_csv(&record.gacha_ts),
-                    record.pos
+            let path = build_export_path("明日方舟", uid, "csv", output_dir, i18n, dry_run)?;
+            if dry_run {
+                println!("[DRY RUN] 将写入: {}", path);
+            } else {
+                let mut content = String::from(
+                    "uid,nickName,poolId,poolName,charId,charName,rarity,isNew,gachaTs,pos\n",
                 );
-                content.push_str(&row);
+                for record in &records {
+                    let row = format!(
+                        "{},{},{},{},{},{},{},{},{},{}\n",
+                        escape_csv(uid),
+                        escape_csv(nick_name.unwrap_or("")),
+                        escape_csv(&record.pool_id),
+                        escape_csv(&record.pool_name),
+                        escape_csv(&record.char_id),
+                        escape_csv(&record.char_name),
+                        record.rarity,
+                        record.is_new,
+                        escape_csv(&record.gacha_ts),
+                        record.pos
+                    );
+                    content.push_str(&row);
+                }
+                fs::write(&path, content).context(i18n.err_write_csv())?;
+                println!("{}", i18n.exported_csv(&path));
             }
-            fs::write(&path, content).context(i18n.err_write_csv())?;
-            println!("{}", i18n.exported_csv(&path));
         }
         ExportFormat::Xlsx => {
-            let path = build_export_path("明日方舟", uid, "xlsx", output_dir, i18n)?;
-            export_arknights_xlsx(&path, uid, nick_name, &records, i18n)?;
-            println!("{}", i18n.exported_xlsx(&path));
+            let path = build_export_path("明日方舟", uid, "xlsx", output_dir, i18n, dry_run)?;
+            if dry_run {
+                println!("[DRY RUN] 将写入: {}", path);
+            } else {
+                export_arknights_xlsx(&path, uid, nick_name, &records, i18n)?;
+                println!("{}", i18n.exported_xlsx(&path));
+            }
         }
     }
     Ok(())
@@ -355,6 +374,7 @@ fn export_endfield(
     format: ExportFormat,
     output_dir: &str,
     i18n: &I18n,
+    dry_run: bool,
 ) -> Result<()> {
     let user = storage_data
         .gacha
@@ -365,40 +385,48 @@ fn export_endfield(
     rows.sort_by(|a, b| compare_endfield_row(b, a));
     match format {
         ExportFormat::Csv => {
-            let path = build_export_path("终末地", uid, "csv", output_dir, i18n)?;
-            let mut content = String::from(
-                "uid,nickName,type,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId\n",
-            );
-            for record in &rows {
-                let is_free = record
-                    .is_free
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
-                let row = format!(
-                    "{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
-                    escape_csv(uid),
-                    escape_csv(nick_name.unwrap_or("")),
-                    escape_csv(record.record_type),
-                    escape_csv(&record.pool_id),
-                    escape_csv(&record.pool_name),
-                    escape_csv(&record.item_id),
-                    escape_csv(&record.item_name),
-                    escape_csv(&record.item_type),
-                    record.rarity,
-                    record.is_new,
-                    escape_csv(&is_free),
-                    escape_csv(&record.gacha_ts),
-                    escape_csv(&record.seq_id)
+            let path = build_export_path("终末地", uid, "csv", output_dir, i18n, dry_run)?;
+            if dry_run {
+                println!("[DRY RUN] 将写入: {}", path);
+            } else {
+                let mut content = String::from(
+                    "uid,nickName,type,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId\n",
                 );
-                content.push_str(&row);
+                for record in &rows {
+                    let is_free = record
+                        .is_free
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    let row = format!(
+                        "{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                        escape_csv(uid),
+                        escape_csv(nick_name.unwrap_or("")),
+                        escape_csv(record.record_type),
+                        escape_csv(&record.pool_id),
+                        escape_csv(&record.pool_name),
+                        escape_csv(&record.item_id),
+                        escape_csv(&record.item_name),
+                        escape_csv(&record.item_type),
+                        record.rarity,
+                        record.is_new,
+                        escape_csv(&is_free),
+                        escape_csv(&record.gacha_ts),
+                        escape_csv(&record.seq_id)
+                    );
+                    content.push_str(&row);
+                }
+                fs::write(&path, content).context(i18n.err_write_csv())?;
+                println!("{}", i18n.exported_csv(&path));
             }
-            fs::write(&path, content).context(i18n.err_write_csv())?;
-            println!("{}", i18n.exported_csv(&path));
         }
         ExportFormat::Xlsx => {
-            let path = build_export_path("终末地", uid, "xlsx", output_dir, i18n)?;
-            export_endfield_xlsx(&path, uid, nick_name, &rows, i18n)?;
-            println!("{}", i18n.exported_xlsx(&path));
+            let path = build_export_path("终末地", uid, "xlsx", output_dir, i18n, dry_run)?;
+            if dry_run {
+                println!("[DRY RUN] 将写入: {}", path);
+            } else {
+                export_endfield_xlsx(&path, uid, nick_name, &rows, i18n)?;
+                println!("{}", i18n.exported_xlsx(&path));
+            }
         }
     }
     Ok(())
@@ -419,13 +447,17 @@ fn build_export_path(
     ext: &str,
     output_dir: &str,
     i18n: &I18n,
+    dry_run: bool,
 ) -> Result<String> {
     let timestamp = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
     let filename = format!("{}_{}_{}.{}", game_name, uid, timestamp, ext);
-    fs::create_dir_all(output_dir).context(i18n.err_create_export_dir())?;
+    if !dry_run {
+        fs::create_dir_all(output_dir).context(i18n.err_create_export_dir())?;
+    }
     Ok(format!("{}/{}", output_dir.trim_end_matches('/'), filename))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_update(
     client: &reqwest::Client,
     storage_data: &mut model::Storage,
@@ -433,11 +465,13 @@ async fn run_update(
     mode: ExportMode,
     account_token: &str,
     i18n: &I18n,
+    debug: bool,
+    dry_run: bool,
 ) -> Result<()> {
     match game {
         GameChoice::Arknights => {
             println!("{}", i18n.start_arknights());
-            let auth = arknights::authenticate(client, account_token).await?;
+            let auth = arknights::authenticate(client, account_token, debug).await?;
             let categories = arknights::fetch_categories(
                 client,
                 account_token,
@@ -486,18 +520,22 @@ async fn run_update(
                 auth.nick_name.clone(),
                 all_records,
             );
-            storage::save_storage(storage_data)?;
+            if dry_run {
+                println!("[DRY RUN] 跳过写入 storage.json");
+            } else {
+                storage::save_storage(storage_data)?;
+                println!("{}", i18n.saved_storage("data/storage.json"));
+            }
             let summary = storage::storage_summary(storage_data, &auth.uid, "arknights");
             let total = summary
                 .get("total")
                 .and_then(|value| value.as_u64())
                 .unwrap_or(0);
             println!("{}", i18n.update_done_arknights(added, total));
-            println!("{}", i18n.saved_storage("data/storage.json"));
         }
         GameChoice::Endfield => {
             println!("{}", i18n.start_endfield());
-            let auth = endfield::authenticate(client, account_token).await?;
+            let auth = endfield::authenticate(client, account_token, debug).await?;
             let (existing_char_keys, existing_weapon_keys) = if mode == ExportMode::Incremental {
                 let char_keys: Option<HashSet<String>> = storage_data
                     .gacha
@@ -515,8 +553,21 @@ async fn run_update(
             };
             let stop_on_existing = mode == ExportMode::Incremental;
 
+            let char_pools = endfield::fetch_char_pools(client, &auth.u8_token).await?;
+            let mut pool_types: Vec<String> = char_pools
+                .into_iter()
+                .map(|(pool_id, _)| endfield::pool_id_to_pool_type(&pool_id))
+                .collect();
+            pool_types.sort();
+            pool_types.dedup();
+            // 补充常驻池类型（不一定会出现在 pool 列表中）
+            for t in endfield::default_char_pool_types() {
+                if !pool_types.contains(&t) {
+                    pool_types.push(t);
+                }
+            }
             let mut char_records: Vec<EndfieldCharRecord> = Vec::new();
-            for pool_type in endfield::default_char_pool_types() {
+            for pool_type in pool_types {
                 println!("{}", i18n.pulling_char_pool_type(&pool_type));
                 let records = endfield::fetch_char_records(
                     client,
@@ -560,7 +611,12 @@ async fn run_update(
                 auth.nick_name.clone(),
                 weapon_records,
             );
-            storage::save_storage(storage_data)?;
+            if dry_run {
+                println!("[DRY RUN] 跳过写入 storage.json");
+            } else {
+                storage::save_storage(storage_data)?;
+                println!("{}", i18n.saved_storage("data/storage.json"));
+            }
             let summary = storage::storage_summary(storage_data, &auth.uid, "endfield");
             let total_char = summary
                 .get("char_total")
@@ -574,7 +630,6 @@ async fn run_update(
                 "{}",
                 i18n.update_done_endfield(added_char, added_weapon, total_char, total_weapon)
             );
-            println!("{}", i18n.saved_storage("data/storage.json"));
         }
     }
     Ok(())
@@ -587,6 +642,7 @@ fn run_export(
     format: ExportFormat,
     output_dir: &str,
     i18n: &I18n,
+    dry_run: bool,
 ) -> Result<()> {
     match game {
         GameChoice::Arknights => {
@@ -595,7 +651,7 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_arknights(storage_data, uid, nick_name, format, output_dir, i18n)?;
+            export_arknights(storage_data, uid, nick_name, format, output_dir, i18n, dry_run)?;
         }
         GameChoice::Endfield => {
             let users = storage::list_endfield_users(storage_data);
@@ -603,7 +659,7 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_endfield(storage_data, uid, nick_name, format, output_dir, i18n)?;
+            export_endfield(storage_data, uid, nick_name, format, output_dir, i18n, dry_run)?;
         }
     }
     Ok(())

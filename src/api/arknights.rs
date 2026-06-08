@@ -83,7 +83,7 @@ struct GachaHistoryData {
     has_more: bool,
 }
 
-pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Result<ArknightsAuth> {
+pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: bool) -> Result<ArknightsAuth> {
     let basic_resp = request_json(
         client
             .get(format!("{}/user/info/v1/basic", ACCOUNT_API))
@@ -112,6 +112,9 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Resu
     }
     let grant_data: GrantData = parse_data(&grant_resp, "OAuth token")?;
     let oauth_token = grant_data.token;
+    if debug {
+        eprintln!("[DEBUG] OAUTH_TOKEN: {}", oauth_token);
+    }
 
     let binding_resp = request_json(
         client
@@ -149,6 +152,9 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Resu
     }
     let u8_data: U8TokenData = parse_data(&u8_resp, "U8 token")?;
     let u8_token = u8_data.token;
+    if debug {
+        eprintln!("[DEBUG] U8_TOKEN: {}", u8_token);
+    }
 
     let login_body = serde_json::json!({
         "token": u8_token,

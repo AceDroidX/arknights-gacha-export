@@ -53,6 +53,8 @@
   - `POST /account/binding/v1/u8_token_by_uid`：换取 `U8_TOKEN`。
 - 日志里的 WebView `u8_token` 作为备用来源。
 - 角色池：
+  - `GET /api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表。
+  - 通过 poolId 前缀推断 pool_type（如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`），去重后遍历。
   - `GET /api/record/char?lang=zh-cn&pool_type=<POOL_TYPE>&token=<U8_TOKEN>&server_id=1`
   - `hasMore=true` 时使用上一页最后一条 `seqId` 作为 `seq_id`。
 - 武器池：

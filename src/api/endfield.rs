@@ -70,7 +70,7 @@ struct RecordData<T> {
 }
 
 #[derive(Deserialize)]
-struct WeaponPoolItem {
+struct PoolItem {
     #[serde(rename = "poolId")]
     pool_id: String,
     #[serde(rename = "poolName")]
@@ -78,13 +78,13 @@ struct WeaponPoolItem {
 }
 
 #[derive(Deserialize)]
-struct WeaponPoolResponse {
+struct PoolListResponse {
     code: i32,
     msg: String,
-    data: Vec<WeaponPoolItem>,
+    data: Vec<PoolItem>,
 }
 
-pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Result<EndfieldAuth> {
+pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: bool) -> Result<EndfieldAuth> {
     let grant_body = serde_json::json!({
         "token": account_token,
         "appCode": "be36d44aa36bfb5b",
@@ -102,6 +102,9 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Resu
     }
     let grant_data: GrantData = parse_data(&grant_resp, "OAuth token")?;
     let oauth_token = grant_data.token;
+    if debug {
+        eprintln!("[DEBUG] OAUTH_TOKEN: {}", oauth_token);
+    }
 
     let binding_resp = request_json(
         client
@@ -141,6 +144,9 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str) -> Resu
     }
     let u8_data: U8TokenData = parse_data(&u8_resp, "U8 token")?;
     let u8_token = u8_data.token;
+    if debug {
+        eprintln!("[DEBUG] U8_TOKEN: {}", u8_token);
+    }
 
     let nick_name = match nick_name {
         Some(name) if !name.trim().is_empty() => Some(name),
@@ -294,11 +300,54 @@ pub async fn fetch_char_records(
     Ok(all_records)
 }
 
+pub async fn fetch_char_pools(
+    client: &reqwest::Client,
+    u8_token: &str,
+) -> Result<Vec<(String, String)>> {
+    let resp: PoolListResponse = client
+        .get(format!("{}/api/record/char/pool", EF_API))
+        .query(&[
+            ("lang", "zh-cn"),
+            ("token", u8_token),
+            ("server_id", "1"),
+        ])
+        .send()
+        .await
+        .context("请求终末地角色池列表失败")?
+        .json()
+        .await
+        .context("解析终末地角色池列表失败")?;
+    if resp.code != 0 {
+        return Err(anyhow!("获取终末地角色池列表失败: {}", resp.msg));
+    }
+    Ok(resp
+        .data
+        .into_iter()
+        .map(|item| (item.pool_id, item.pool_name))
+        .collect())
+}
+
+/// 将 poolId 转换为 pool_type 枚举字符串
+/// 例如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`
+pub fn pool_id_to_pool_type(pool_id: &str) -> String {
+    let prefix = pool_id.split('_').next().unwrap_or("");
+    if prefix.is_empty() {
+        return "E_CharacterGachaPoolType_Unknown".to_string();
+    }
+    let mut capitalized = String::new();
+    let mut chars = prefix.chars();
+    if let Some(first) = chars.next() {
+        capitalized.push(first.to_ascii_uppercase());
+        capitalized.push_str(chars.as_str());
+    }
+    format!("E_CharacterGachaPoolType_{}", capitalized)
+}
+
 pub async fn fetch_weapon_pools(
     client: &reqwest::Client,
     u8_token: &str,
 ) -> Result<Vec<(String, String)>> {
-    let resp: WeaponPoolResponse = client
+    let resp: PoolListResponse = client
         .get(format!("{}/api/record/weapon/pool", EF_API))
         .query(&[
             ("lang", "zh-cn"),
