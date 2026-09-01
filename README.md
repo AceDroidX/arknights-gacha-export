@@ -15,12 +15,14 @@ Rust 编写的命令行工具，用于导出《明日方舟》与《明日方舟
    - 选择导出方式（增量/全量）
    - 输入 `<ACCOUNT_TOKEN>`
    - 数据写入 `data/storage.json`，同时备份到 `data/backup/storage-时间戳.json`
+   - 终末地会完整保留接口原始记录；角色池中的 `draw`、`gift_*` 等不同 `kind` 条目都会保存
 
 2. 导出本地抽卡记录
    - 选择游戏
    - 选择 UID（显示昵称）
    - 选择导出格式（xlsx/csv，默认 xlsx）
    - 导出到 data 目录，文件名格式：`游戏名称_UID_时间戳.csv` 或 `游戏名称_UID_时间戳.xlsx`
+   - 终末地导出包含 `kind` 和 `rawJson` 列，后者保留该条记录的完整原始 JSON
 
 ## 非交互式模式
 

@@ -214,11 +214,11 @@ impl I18n {
     ) -> String {
         match self.lang {
             Lang::Zh => format!(
-                "导出完成: 角色新增 {} 条, 武器新增 {} 条, 当前总数 角色 {} / 武器 {}",
+                "导出完成: 角色池新增 {} 条, 武器新增 {} 条, 当前总数 角色池 {} / 武器 {}",
                 added_char, added_weapon, total_char, total_weapon
             ),
             Lang::En => format!(
-                "Update complete: +{} chars, +{} weapons, total chars {} / weapons {}",
+                "Update complete: +{} character-pool records, +{} weapons, total character-pool records {} / weapons {}",
                 added_char, added_weapon, total_char, total_weapon
             ),
         }

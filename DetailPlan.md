@@ -53,13 +53,14 @@
   - `POST /account/binding/v1/u8_token_by_uid`：换取 `U8_TOKEN`。
 - 日志里的 WebView `u8_token` 作为备用来源。
 - 角色池：
-  - `GET /api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表。
-  - 通过 poolId 前缀推断 pool_type（如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`），去重后遍历。
-  - `GET /api/record/char?lang=zh-cn&pool_type=<POOL_TYPE>&token=<U8_TOKEN>&server_id=1`
-  - `hasMore=true` 时使用上一页最后一条 `seqId` 作为 `seq_id`。
+  - `GET /api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 仅用于发现当前开放的特殊角色池；当前未开放时成功响应为 `data: []`，不能将其视为没有角色记录。
+  - 始终查询 `Special`、`Standard`、`Beginner` 三种基础 `pool_type`；角色池列表非空时，再由 `poolId` 前缀推断额外类型（如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`）。
+  - `GET /api/record/char?lang=zh-cn&pool_type=<POOL_TYPE>&token=<U8_TOKEN>&server_id=1` 的 `list` 为混合条目：`kind=draw` 含完整角色字段，`kind=gift_*` 是没有 `charId` 等字段的附加奖励。应按 `kind` 使用对应的数据模型，并完整保存每条原始记录及其字段。
+  - `hasMore=true` 时必须在过滤前的原始列表中取最后一条 `seqId` 作为 `seq_id`。
 - 武器池：
   - `GET /api/record/weapon/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表。
-  - 对每个 `pool_id` 调用 `GET /api/record/weapon`，同样用 `seq_id` 翻页。
+  - 对每个 `pool_id` 调用 `GET /api/record/weapon`；当前记录含 `kind=draw` 与 `nameText`，同时保留既有武器字段。
+  - 翻页时在原始列表中使用最后一条 `seqId` 作为 `seq_id`。
 
 ## 6. 数据模型设计
 ### 6.1 存储文件结构（data/storage.json）
@@ -93,6 +94,8 @@
           {
             "poolId": "special_1_0_3",
             "poolName": "轻飘飘的信使",
+            "kind": "draw",
+            "nameText": "大潘",
             "charId": "chr_0018_dapan",
             "charName": "大潘",
             "rarity": 5,
@@ -100,12 +103,22 @@
             "isNew": false,
             "gachaTs": "1770439342803",
             "seqId": "212"
+          },
+          {
+            "poolId": "special_1_4_2",
+            "poolName": "晨星于此闪耀",
+            "kind": "gift_intel_book",
+            "nameText": "寻访情报书",
+            "gachaTs": "<GACHA_TS>",
+            "seqId": "<SEQ_ID>"
           }
         ],
         "weapon": [
           {
             "poolId": "weponbox_1_0_1",
             "poolName": "熔铸申领",
+            "kind": "draw",
+            "nameText": "寻路者道标",
             "weaponId": "wpn_lance_0003",
             "weaponName": "寻路者道标",
             "weaponType": "E_WeaponType_Lance",
@@ -130,13 +143,15 @@
 - `gacha.endfield.<UID>`：按 UID 分组的终末地数据。
 - `gacha.endfield.<UID>.lastUpdated`：该 UID 的最后更新时间。
 - `gacha.endfield.<UID>.nickName`：该 UID 对应的昵称。
-- `gacha.endfield.<UID>.char[]`：该 UID 的终末地角色记录数组。
-- `gacha.endfield.<UID>.weapon[]`：该 UID 的终末地武器记录数组。
+- `gacha.endfield.<UID>.char[]`：该 UID 的终末地角色池原始记录数组，按 `kind` 包含角色抽取与附加奖励等异构条目。
+- `gacha.endfield.<UID>.weapon[]`：该 UID 的终末地武器池原始记录数组。
+- 终末地记录在 Rust 中使用透明 JSON 对象承载，序列化回 `storage.json` 时完整保留接口字段及其 JSON 值；不为 `draw`、`gift_*` 等类型强制定义相同字段集合。
+- 读取旧版本地记录时，缺少 `kind` 的条目按历史语义视为 `draw`，无需迁移即可继续增量更新与导出。
+- 终末地 CSV/XLSX 同时提供标准化展示列与 `rawJson` 列；后者是该条记录的完整原始 JSON。
 
 ### 6.3 去重策略（不写入文件）
 - 明日方舟：`poolId + charId + gachaTs + pos`
-- 终末地角色：`poolId + charId + gachaTs + seqId`
-- 终末地武器：`poolId + weaponId + gachaTs + seqId`
+- 终末地角色/武器：`poolId + kind + (charId | weaponId | nameText) + gachaTs + seqId`。
 
 ## 7. 本地存储与增量策略
 - 读取 `data/storage.json`（不存在则创建）。

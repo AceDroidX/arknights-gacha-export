@@ -291,7 +291,11 @@ pub async fn fetch_char_records(
             break;
         }
         if let Some(last_record) = last {
-            last_seq = Some(last_record.seq_id);
+            let seq_id = last_record.text("seqId");
+            if seq_id.is_empty() {
+                break;
+            }
+            last_seq = Some(seq_id);
         } else {
             break;
         }
@@ -427,7 +431,11 @@ pub async fn fetch_weapon_records(
             break;
         }
         if let Some(last_record) = last {
-            last_seq = Some(last_record.seq_id);
+            let seq_id = last_record.text("seqId");
+            if seq_id.is_empty() {
+                break;
+            }
+            last_seq = Some(seq_id);
         } else {
             break;
         }

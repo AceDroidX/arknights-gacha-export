@@ -390,28 +390,38 @@ fn export_endfield(
                 println!("[DRY RUN] 将写入: {}", path);
             } else {
                 let mut content = String::from(
-                    "uid,nickName,type,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId\n",
+                    "uid,nickName,type,kind,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId,rawJson\n",
                 );
                 for record in &rows {
+                    let rarity = record
+                        .rarity
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
+                    let is_new = record
+                        .is_new
+                        .map(|value| value.to_string())
+                        .unwrap_or_default();
                     let is_free = record
                         .is_free
                         .map(|value| value.to_string())
                         .unwrap_or_default();
                     let row = format!(
-                        "{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                        "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                         escape_csv(uid),
                         escape_csv(nick_name.unwrap_or("")),
                         escape_csv(record.record_type),
+                        escape_csv(&record.kind),
                         escape_csv(&record.pool_id),
                         escape_csv(&record.pool_name),
                         escape_csv(&record.item_id),
                         escape_csv(&record.item_name),
                         escape_csv(&record.item_type),
-                        record.rarity,
-                        record.is_new,
+                        escape_csv(&rarity),
+                        escape_csv(&is_new),
                         escape_csv(&is_free),
                         escape_csv(&record.gacha_ts),
-                        escape_csv(&record.seq_id)
+                        escape_csv(&record.seq_id),
+                        escape_csv(&record.raw_json)
                     );
                     content.push_str(&row);
                 }
@@ -756,45 +766,54 @@ fn export_endfield_xlsx(
     worksheet.write(0, 0, "uid")?;
     worksheet.write(0, 1, "nickName")?;
     worksheet.write(0, 2, "type")?;
-    worksheet.write(0, 3, "poolId")?;
-    worksheet.write(0, 4, "poolName")?;
-    worksheet.write(0, 5, "itemId")?;
-    worksheet.write(0, 6, "itemName")?;
-    worksheet.write(0, 7, "itemType")?;
-    worksheet.write(0, 8, "rarity")?;
-    worksheet.write(0, 9, "isNew")?;
-    worksheet.write(0, 10, "isFree")?;
-    worksheet.write(0, 11, "gachaTs")?;
-    worksheet.write(0, 12, "seqId")?;
+    worksheet.write(0, 3, "kind")?;
+    worksheet.write(0, 4, "poolId")?;
+    worksheet.write(0, 5, "poolName")?;
+    worksheet.write(0, 6, "itemId")?;
+    worksheet.write(0, 7, "itemName")?;
+    worksheet.write(0, 8, "itemType")?;
+    worksheet.write(0, 9, "rarity")?;
+    worksheet.write(0, 10, "isNew")?;
+    worksheet.write(0, 11, "isFree")?;
+    worksheet.write(0, 12, "gachaTs")?;
+    worksheet.write(0, 13, "seqId")?;
+    worksheet.write(0, 14, "rawJson")?;
 
     let format_none = Format::new();
     let format_five = Format::new().set_background_color("#ffbb03");
     let format_six = Format::new().set_background_color("#fe5a00");
 
-    let mut row = 1u32;
-    for record in rows {
+    for (index, record) in rows.iter().enumerate() {
+        let row = (index + 1) as u32;
         let format = match record.rarity {
-            6 => &format_six,
-            5 => &format_five,
+            Some(6) => &format_six,
+            Some(5) => &format_five,
             _ => &format_none,
         };
         worksheet.write_with_format(row, 0, uid, format)?;
         worksheet.write_with_format(row, 1, nick_name.unwrap_or(""), format)?;
         worksheet.write_with_format(row, 2, record.record_type, format)?;
-        worksheet.write_with_format(row, 3, record.pool_id.as_str(), format)?;
-        worksheet.write_with_format(row, 4, record.pool_name.as_str(), format)?;
-        worksheet.write_with_format(row, 5, record.item_id.as_str(), format)?;
-        worksheet.write_with_format(row, 6, record.item_name.as_str(), format)?;
-        worksheet.write_with_format(row, 7, record.item_type.as_str(), format)?;
-        worksheet.write_with_format(row, 8, record.rarity, format)?;
-        worksheet.write_with_format(row, 9, record.is_new, format)?;
-        match record.is_free {
+        worksheet.write_with_format(row, 3, record.kind.as_str(), format)?;
+        worksheet.write_with_format(row, 4, record.pool_id.as_str(), format)?;
+        worksheet.write_with_format(row, 5, record.pool_name.as_str(), format)?;
+        worksheet.write_with_format(row, 6, record.item_id.as_str(), format)?;
+        worksheet.write_with_format(row, 7, record.item_name.as_str(), format)?;
+        worksheet.write_with_format(row, 8, record.item_type.as_str(), format)?;
+        match record.rarity {
+            Some(value) => worksheet.write_with_format(row, 9, value, format)?,
+            None => worksheet.write_with_format(row, 9, "", format)?,
+        };
+        match record.is_new {
             Some(value) => worksheet.write_with_format(row, 10, value, format)?,
             None => worksheet.write_with_format(row, 10, "", format)?,
         };
-        worksheet.write_with_format(row, 11, record.gacha_ts.as_str(), format)?;
-        worksheet.write_with_format(row, 12, record.seq_id.as_str(), format)?;
-        row += 1;
+        match record.is_free {
+            Some(value) => worksheet.write_with_format(row, 11, value, format)?,
+            None => worksheet.write_with_format(row, 11, "", format)?,
+        };
+        worksheet.write_with_format(row, 12, record.gacha_ts.as_str(), format)?;
+        worksheet.write_with_format(row, 13, record.seq_id.as_str(), format)?;
+        worksheet.write_with_format(row, 14, record.raw_json.as_str(), format)?;
     }
 
     workbook.save(path).context(i18n.err_write_xlsx())?;
@@ -803,16 +822,18 @@ fn export_endfield_xlsx(
 
 struct EndfieldExportRow {
     record_type: &'static str,
+    kind: String,
     pool_id: String,
     pool_name: String,
     item_id: String,
     item_name: String,
     item_type: String,
-    rarity: i32,
-    is_new: bool,
+    rarity: Option<i64>,
+    is_new: Option<bool>,
     is_free: Option<bool>,
     gacha_ts: String,
     seq_id: String,
+    raw_json: String,
 }
 
 fn build_endfield_rows(user: &model::EndfieldUser) -> Vec<EndfieldExportRow> {
@@ -820,34 +841,79 @@ fn build_endfield_rows(user: &model::EndfieldUser) -> Vec<EndfieldExportRow> {
     for record in &user.char {
         rows.push(EndfieldExportRow {
             record_type: "char",
-            pool_id: record.pool_id.clone(),
-            pool_name: record.pool_name.clone(),
-            item_id: record.char_id.clone(),
-            item_name: record.char_name.clone(),
+            kind: record.kind().to_string(),
+            pool_id: record.text("poolId"),
+            pool_name: record.text("poolName"),
+            item_id: record.text("charId"),
+            item_name: item_name(record, "charName"),
             item_type: "".to_string(),
-            rarity: record.rarity,
-            is_new: record.is_new,
-            is_free: Some(record.is_free),
-            gacha_ts: record.gacha_ts.clone(),
-            seq_id: record.seq_id.clone(),
+            rarity: record.integer("rarity"),
+            is_new: record.bool("isNew"),
+            is_free: record.bool("isFree"),
+            gacha_ts: record.text("gachaTs"),
+            seq_id: record.text("seqId"),
+            raw_json: record.raw_json(),
         });
     }
     for record in &user.weapon {
         rows.push(EndfieldExportRow {
             record_type: "weapon",
-            pool_id: record.pool_id.clone(),
-            pool_name: record.pool_name.clone(),
-            item_id: record.weapon_id.clone(),
-            item_name: record.weapon_name.clone(),
-            item_type: record.weapon_type.clone(),
-            rarity: record.rarity,
-            is_new: record.is_new,
+            kind: record.kind().to_string(),
+            pool_id: record.text("poolId"),
+            pool_name: record.text("poolName"),
+            item_id: record.text("weaponId"),
+            item_name: item_name(record, "weaponName"),
+            item_type: record.text("weaponType"),
+            rarity: record.integer("rarity"),
+            is_new: record.bool("isNew"),
             is_free: None,
-            gacha_ts: record.gacha_ts.clone(),
-            seq_id: record.seq_id.clone(),
+            gacha_ts: record.text("gachaTs"),
+            seq_id: record.text("seqId"),
+            raw_json: record.raw_json(),
         });
     }
     rows
+}
+
+fn item_name(record: &model::EndfieldRecord, specific_name_key: &str) -> String {
+    let specific_name = record.text(specific_name_key);
+    if specific_name.is_empty() {
+        record.text("nameText")
+    } else {
+        specific_name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_endfield_rows;
+    use crate::model::{EndfieldRecord, EndfieldUser};
+    use serde_json::json;
+
+    #[test]
+    fn 导出行保留附加奖励的类型和原始_json() {
+        let raw = json!({
+            "kind": "gift_intel_book",
+            "nameText": "寻访情报书",
+            "poolId": "special_1_4_2",
+            "poolName": "晨星于此闪耀",
+            "gachaTs": "1786410000000",
+            "seqId": "793",
+            "futureField": [1, 2, 3]
+        });
+        let user = EndfieldUser {
+            char: vec![serde_json::from_value::<EndfieldRecord>(raw.clone()).unwrap()],
+            ..Default::default()
+        };
+
+        let rows = build_endfield_rows(&user);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].record_type, "char");
+        assert_eq!(rows[0].kind, "gift_intel_book");
+        assert_eq!(rows[0].item_id, "");
+        assert_eq!(rows[0].item_name, "寻访情报书");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&rows[0].raw_json).unwrap(), raw);
+    }
 }
 
 fn prompt_input(prompt: &str, i18n: &I18n) -> Result<String> {

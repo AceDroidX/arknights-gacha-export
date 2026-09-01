@@ -12,24 +12,29 @@
 			"target": "/usr/local/cargo",
 			"type": "volume"
 		},
+		// {
+		// 	"source": "opencode_share",
+		// 	"target": "/home/vscode/.local/share/opencode",
+		// 	"type": "volume"
+		// },
+		// {
+		// 	"source": "opencode_config",
+		// 	"target": "/home/vscode/.config/opencode",
+		// 	"type": "volume"
+		// },
+		// {
+		// 	"source": "opencode_cache",
+		// 	"target": "/home/vscode/.cache/opencode",
+		// 	"type": "volume"
+		// },
+		// {
+		// 	"source": "opencode_state",
+		// 	"target": "/home/vscode/.local/state/opencode",
+		// 	"type": "volume"
+		// },
 		{
-			"source": "opencode_share",
-			"target": "/home/vscode/.local/share/opencode",
-			"type": "volume"
-		},
-		{
-			"source": "opencode_config",
-			"target": "/home/vscode/.config/opencode",
-			"type": "volume"
-		},
-		{
-			"source": "opencode_cache",
-			"target": "/home/vscode/.cache/opencode",
-			"type": "volume"
-		},
-		{
-			"source": "opencode_state",
-			"target": "/home/vscode/.local/state/opencode",
+			"source": "codex",
+			"target": "/home/vscode/.codex",
 			"type": "volume"
 		}
 	],
@@ -41,7 +46,8 @@
 	// "forwardPorts": [],
 
 	// Use 'postCreateCommand' to run commands after the container is created.
-	"postCreateCommand": "curl -fsSL https://opencode.ai/install | bash"
+	// "postCreateCommand": "curl -fsSL https://opencode.ai/install | bash"
+	"postCreateCommand": "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
 
 	// Configure tool-specific properties.
 	// "customizations": {},

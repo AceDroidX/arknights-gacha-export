@@ -15,12 +15,14 @@ Start the program and follow the prompts:
    - Select export mode (incremental / full)
    - Enter `<ACCOUNT_TOKEN>`
    - Data is written to `data/storage.json` and backed up to `data/backup/storage-<timestamp>.json`
+   - Endfield keeps every raw API record, including different `kind` entries such as `draw` and `gift_*` from character pools
 
 2. Export local gacha records
    - Select game
    - Select UID (nickname shown)
    - Select export format (xlsx/csv, default xlsx)
    - Export to the `data` directory, file name format: `Game_UID_<timestamp>.csv` or `Game_UID_<timestamp>.xlsx`
+   - Endfield exports include `kind` and `rawJson`; the latter contains the complete raw JSON for that record
 
 ## Non-interactive Mode
 

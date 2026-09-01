@@ -1,6 +1,6 @@
 # 抽卡记录接口整理
 
-本文档基于浏览器导出的网络记录（`Arknights.json`、`Endfield-char.json`、`Endfield-weapon.json`）整理，仅保留实现导出所需的关键信息。涉及隐私或敏感信息（token、uid、cookie 等）已替换为占位符。
+本文档基于浏览器导出的网络记录（`Arknights.json`、`Endfield-char.json`、`Endfield-weapon.json`）及 2026-09-01 的实际接口响应整理，仅保留实现导出所需的关键信息。涉及隐私或敏感信息（token、uid、cookie 等）已替换为占位符。
 
 占位符约定：
 - `<ACCOUNT_TOKEN>`：明日方舟网页端账号 token（来自网页参数或已有会话）
@@ -303,14 +303,20 @@ token=<U8_TOKEN>
 ### 3.1 获取角色池列表
 - 方法：GET
 - URL：`https://ef-webview.hypergryph.com/api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1`
-- 响应字段（示例）：
+- 用途：返回当前开放的特殊角色池（例如联合池），用于发现额外的 `pool_type`；它不是全部历史角色池的列表。
+- 当前没有这类特殊池开放时，接口成功响应的 `data` 为一个空数组：
 ```json
 {
   "code": 0,
-  "data": [
-    {"poolId": "joint_1_2_2", "poolName": "辉光庆典"}
-  ],
+  "data": [],
   "msg": ""
+}
+```
+- 有特殊池开放时，数组元素结构如下：
+```json
+{
+  "poolId": "joint_1_2_2",
+  "poolName": "辉光庆典"
 }
 ```
 
@@ -329,9 +335,12 @@ token=<U8_TOKEN>
   - `E_CharacterGachaPoolType_Standard`
   - `E_CharacterGachaPoolType_Beginner`
   - `E_CharacterGachaPoolType_Joint`（对应 `poolId` 以 `joint_` 开头的卡池）
-- 说明：`pool_type` 可通过 `poolId` 前缀推断——例如 `joint_1_2_2` 对应 `E_CharacterGachaPoolType_Joint`。
+- 说明：前三种基础池型应始终主动查询；当角色池列表非空时，再根据 `poolId` 前缀推断额外池型，例如 `joint_1_2_2` 对应 `E_CharacterGachaPoolType_Joint`。
 
-### 3.3 响应字段
+### 3.3 响应字段与记录类型
+`data.list` 是混合记录列表，必须使用 `kind` 区分条目类型。`nameText` 是接口提供的展示名称；对角色抽取，它通常与 `charName` 表达同一名称。
+
+#### 角色抽取记录（`kind: "draw"`）
 ```json
 {
   "code": 0,
@@ -339,6 +348,8 @@ token=<U8_TOKEN>
   "data": {
     "list": [
       {
+        "kind": "draw",
+        "nameText": "大潘",
         "poolId": "special_1_0_3",
         "poolName": "轻飘飘的信使",
         "charId": "chr_0018_dapan",
@@ -355,9 +366,26 @@ token=<U8_TOKEN>
 }
 ```
 
+角色抽取记录包含 `poolId`、`poolName`、`charId`、`charName`、`rarity`、`isFree`、`isNew`、`gachaTs` 与 `seqId`，可作为角色抽卡记录导出。
+
+#### 附加奖励记录（`kind: "gift_*"`）
+角色记录中可能夹带附加奖励。以下为实际观察到的寻访情报书条目：
+```json
+{
+  "kind": "gift_intel_book",
+  "nameText": "寻访情报书",
+  "poolId": "special_1_4_2",
+  "poolName": "晨星于此闪耀",
+  "gachaTs": "<GACHA_TS>",
+  "seqId": "<SEQ_ID>"
+}
+```
+
+这类条目不含 `charId`、`charName`、`rarity`、`isFree` 或 `isNew`，因此不能套用角色抽取记录的数据模型。读取器应以 `kind` 区分异构条目，并完整保留每个条目的原始字段；`gift_*` 条目应作为附加奖励记录保存，在导出时保留其类型和可用字段。
+
 ### 3.4 分页规则
 1. 首次请求不传 `seq_id`。
-2. 若 `hasMore=true`，取上一页 `list` 的最后一条记录的 `seqId`，作为下一页的 `seq_id`。
+2. 若 `hasMore=true`，先在过滤前的原始 `list` 中取最后一条记录的 `seqId`，作为下一页的 `seq_id`；该条记录可能是附加奖励。
 3. 继续翻页直到 `hasMore=false`。
 
 ## 4. 武器抽卡记录
@@ -389,6 +417,7 @@ token=<U8_TOKEN>
   - `seq_id=<LAST_SEQ_ID>`
 
 ### 4.3 响应字段
+当前观察到的武器记录均为 `kind: "draw"`；它们新增了 `kind` 和 `nameText` 两个展示/类型字段，原有武器字段保持不变。
 ```json
 {
   "code": 0,
@@ -396,6 +425,8 @@ token=<U8_TOKEN>
   "data": {
     "list": [
       {
+        "kind": "draw",
+        "nameText": "寻路者道标",
         "poolId": "weponbox_1_0_1",
         "poolName": "熔铸申领",
         "weaponId": "wpn_lance_0003",
@@ -413,7 +444,7 @@ token=<U8_TOKEN>
 ```
 
 ### 4.4 分页规则
-同角色记录：使用上一页最后一条的 `seqId` 作为下一页的 `seq_id`。
+同角色记录：在原始 `list` 中使用最后一条的 `seqId` 作为下一页的 `seq_id`。
 
 ---
 
