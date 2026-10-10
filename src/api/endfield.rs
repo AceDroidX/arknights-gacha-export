@@ -1,10 +1,10 @@
 use crate::model::{EndfieldCharRecord, EndfieldWeaponRecord};
-use anyhow::{anyhow, Context, Result};
-use serde::de::DeserializeOwned;
+use anyhow::{Context, Result, anyhow};
+use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::HashSet;
-use reqwest::header::CONTENT_TYPE;
 
 const ACCOUNT_API: &str = "https://as.hypergryph.com";
 const BINDING_API: &str = "https://binding-api-account-prod.hypergryph.com";
@@ -84,7 +84,61 @@ struct PoolListResponse {
     data: Vec<PoolItem>,
 }
 
-pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: bool) -> Result<EndfieldAuth> {
+#[derive(Deserialize)]
+struct CharMetaData {
+    tabs: Vec<CharMetaTab>,
+}
+
+#[derive(Deserialize)]
+struct CharMetaTab {
+    #[serde(rename = "poolType")]
+    pool_type: String,
+}
+
+/// 合并元数据、特殊池列表与基础池型，避免遗漏复刻池和历史新手池。
+pub async fn fetch_char_pool_types(
+    client: &reqwest::Client,
+    u8_token: &str,
+) -> Result<Vec<String>> {
+    let value = request_json(
+        client
+            .get(format!("{}/api/record/char/meta", EF_API))
+            .query(&[("lang", "zh-cn"), ("token", u8_token), ("server_id", "1")]),
+        "终末地角色池元数据",
+    )
+    .await?;
+    if parse_status(&value)? != 0 {
+        return Err(anyhow!("获取终末地角色池元数据失败: {}", parse_msg(&value)));
+    }
+    let meta: CharMetaData = parse_data(&value, "终末地角色池元数据")?;
+    let pools = fetch_char_pools(client, u8_token).await?;
+    Ok(collect_char_pool_types(meta, pools))
+}
+
+fn collect_char_pool_types(meta: CharMetaData, pools: Vec<(String, String)>) -> Vec<String> {
+    let mut types = default_char_pool_types();
+    types.extend(
+        meta.tabs
+            .into_iter()
+            .map(|tab| tab.pool_type)
+            .filter(|t| !t.is_empty()),
+    );
+    types.extend(
+        pools
+            .into_iter()
+            .filter(|(id, _)| !id.is_empty())
+            .map(|(id, _)| pool_id_to_pool_type(&id)),
+    );
+    types.sort();
+    types.dedup();
+    types
+}
+
+pub async fn authenticate(
+    client: &reqwest::Client,
+    account_token: &str,
+    debug: bool,
+) -> Result<EndfieldAuth> {
     let grant_body = serde_json::json!({
         "token": account_token,
         "appCode": "be36d44aa36bfb5b",
@@ -124,9 +178,12 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: 
         .and_then(|entry| entry.binding_list.into_iter().next())
         .ok_or_else(|| anyhow!("未找到终末地绑定 UID"))?;
     let uid = binding_item.uid;
-    let nick_name = binding_item
-        .nick_name
-        .or_else(|| binding_item.roles.into_iter().find_map(|role| role.nick_name));
+    let nick_name = binding_item.nick_name.or_else(|| {
+        binding_item
+            .roles
+            .into_iter()
+            .find_map(|role| role.nick_name)
+    });
 
     let u8_body = serde_json::json!({
         "token": oauth_token,
@@ -134,7 +191,10 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: 
     });
     let u8_resp = request_json(
         client
-            .post(format!("{}/account/binding/v1/u8_token_by_uid", BINDING_API))
+            .post(format!(
+                "{}/account/binding/v1/u8_token_by_uid",
+                BINDING_API
+            ))
             .json(&u8_body),
         "U8 token",
     )
@@ -160,10 +220,7 @@ pub async fn authenticate(client: &reqwest::Client, account_token: &str, debug: 
     })
 }
 
-async fn request_json(
-    request: reqwest::RequestBuilder,
-    context: &str,
-) -> Result<Value> {
+async fn request_json(request: reqwest::RequestBuilder, context: &str) -> Result<Value> {
     let response = request.send().await.context("请求失败")?;
     let status = response.status();
     let content_type = response
@@ -310,11 +367,7 @@ pub async fn fetch_char_pools(
 ) -> Result<Vec<(String, String)>> {
     let resp: PoolListResponse = client
         .get(format!("{}/api/record/char/pool", EF_API))
-        .query(&[
-            ("lang", "zh-cn"),
-            ("token", u8_token),
-            ("server_id", "1"),
-        ])
+        .query(&[("lang", "zh-cn"), ("token", u8_token), ("server_id", "1")])
         .send()
         .await
         .context("请求终末地角色池列表失败")?
@@ -353,11 +406,7 @@ pub async fn fetch_weapon_pools(
 ) -> Result<Vec<(String, String)>> {
     let resp: PoolListResponse = client
         .get(format!("{}/api/record/weapon/pool", EF_API))
-        .query(&[
-            ("lang", "zh-cn"),
-            ("token", u8_token),
-            ("server_id", "1"),
-        ])
+        .query(&[("lang", "zh-cn"), ("token", u8_token), ("server_id", "1")])
         .send()
         .await
         .context("请求终末地武器池失败")?
@@ -384,35 +433,27 @@ pub async fn fetch_weapon_records(
     let mut all_records = Vec::new();
     let mut last_seq: Option<String> = None;
     loop {
-        let mut params: Vec<(&str, String)> = vec![
-            ("lang", "zh-cn".to_string()),
-            ("pool_id", pool_id.to_string()),
-            ("token", u8_token.to_string()),
-            ("server_id", "1".to_string()),
-        ];
-        if let Some(seq_id) = last_seq.as_ref() {
-            params.push(("seq_id", seq_id.to_string()));
+        let value = request_json(
+            weapon_records_request(client, u8_token, pool_id, last_seq.as_deref()),
+            "终末地武器记录",
+        )
+        .await?;
+        let code = parse_status(&value)?;
+        if code != 0 {
+            return Err(anyhow!(
+                "获取终末地武器记录失败（{}）: {}",
+                code,
+                parse_msg(&value)
+            ));
         }
+        let data: RecordData<EndfieldWeaponRecord> = parse_data(&value, "终末地武器记录")?;
 
-        let resp: RecordResponse<EndfieldWeaponRecord> = client
-            .get(format!("{}/api/record/weapon", EF_API))
-            .query(&params)
-            .send()
-            .await
-            .context("请求终末地武器记录失败")?
-            .json()
-            .await
-            .context("解析终末地武器记录失败")?;
-        if resp.code != 0 {
-            return Err(anyhow!("获取终末地武器记录失败: {}", resp.msg));
-        }
-
-        if resp.data.list.is_empty() {
+        if data.list.is_empty() {
             break;
         }
-        let last = resp.data.list.last().cloned();
+        let last = data.list.last().cloned();
         let mut stop = false;
-        for record in resp.data.list {
+        for record in data.list {
             if let Some(keys) = existing_keys
                 && keys.contains(&record.key())
             {
@@ -427,7 +468,7 @@ pub async fn fetch_weapon_records(
         if stop {
             break;
         }
-        if !resp.data.has_more {
+        if !data.has_more {
             break;
         }
         if let Some(last_record) = last {
@@ -444,12 +485,159 @@ pub async fn fetch_weapon_records(
     Ok(all_records)
 }
 
+/// 单池查询使用 `pool_id`，兼容普通池和复刻池。
+fn weapon_records_request(
+    client: &reqwest::Client,
+    u8_token: &str,
+    pool_id: &str,
+    last_seq: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let mut params = vec![
+        ("lang", "zh-cn"),
+        ("pool_id", pool_id),
+        ("token", u8_token),
+        ("server_id", "1"),
+    ];
+    if let Some(seq_id) = last_seq {
+        params.push(("seq_id", seq_id));
+    }
+    client
+        .get(format!("{}/api/record/weapon", EF_API))
+        .query(&params)
+}
+
 pub fn default_char_pool_types() -> Vec<String> {
     vec![
         "E_CharacterGachaPoolType_Special".to_string(),
+        "E_CharacterGachaPoolType_Rerun".to_string(),
         "E_CharacterGachaPoolType_Standard".to_string(),
         "E_CharacterGachaPoolType_Beginner".to_string(),
     ]
 }
 
- 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 武器单池请求兼容普通池和复刻池并保留分页参数() {
+        let client = reqwest::Client::new();
+        for pool_id in ["weponbox_1_5_1", "rerun_wpn_yvonne"] {
+            for seq in [None, Some("60")] {
+                let request = weapon_records_request(&client, "test-token", pool_id, seq)
+                    .build()
+                    .unwrap();
+                assert_eq!(request.url().path(), "/api/record/weapon");
+                let params: std::collections::HashMap<_, _> = request.url().query_pairs().collect();
+                assert_eq!(params.get("pool_id").map(|v| v.as_ref()), Some(pool_id));
+                assert!(!params.contains_key("pool_ids"));
+                assert_eq!(params.get("seq_id").map(|v| v.as_ref()), seq);
+                assert_eq!(params.get("server_id").map(|v| v.as_ref()), Some("1"));
+            }
+        }
+    }
+
+    #[test]
+    fn 武器池列表兼容新增字段且包含复刻和下线池() {
+        let response: PoolListResponse = serde_json::from_str(include_str!(
+            "../../tests/fixtures/endfield/weapon-pool.json"
+        ))
+        .unwrap();
+        assert_eq!(response.code, 0);
+        assert_eq!(response.data.len(), 4);
+        assert!(
+            response
+                .data
+                .iter()
+                .any(|p| p.pool_id == "rerun_wpn_yvonne")
+        );
+        // 样本中该池 online=false，仍保留以便查询历史记录。
+        assert!(response.data.iter().any(|p| p.pool_id == "weponbox_1_4_1"));
+    }
+
+    #[test]
+    fn 武器复刻记录允许空列表并正确结束分页() {
+        let response: RecordResponse<EndfieldWeaponRecord> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/endfield/weapon-rerun.json"
+        ))
+        .unwrap();
+        assert_eq!(response.code, 0);
+        assert!(response.data.list.is_empty());
+        assert!(!response.data.has_more);
+    }
+
+    #[test]
+    fn 元数据发现复刻池并保留新手池和特殊池() {
+        let value: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/endfield/char-meta.json"))
+                .unwrap();
+        let meta: CharMetaData = parse_data(&value, "角色池元数据").unwrap();
+        let types = collect_char_pool_types(
+            meta,
+            vec![
+                ("joint_1_2_2".to_string(), "辉光庆典".to_string()),
+                ("rerun_chr_yvonne".to_string(), "绚丽异彩".to_string()),
+            ],
+        );
+        assert_eq!(
+            types,
+            vec![
+                "E_CharacterGachaPoolType_Beginner",
+                "E_CharacterGachaPoolType_Joint",
+                "E_CharacterGachaPoolType_Rerun",
+                "E_CharacterGachaPoolType_Special",
+                "E_CharacterGachaPoolType_Standard",
+            ]
+        );
+    }
+
+    #[test]
+    fn 空池列表和空元数据仍查询历史基础池型() {
+        let meta = CharMetaData { tabs: vec![] };
+        let types = collect_char_pool_types(meta, vec![]);
+        assert_eq!(types.len(), 4);
+        assert!(types.iter().any(|t| t == "E_CharacterGachaPoolType_Rerun"));
+        assert!(
+            types
+                .iter()
+                .any(|t| t == "E_CharacterGachaPoolType_Beginner")
+        );
+    }
+
+    #[test]
+    fn 元数据直接使用服务端池型而非界面键名() {
+        let value = serde_json::json!({"data": {"tabs": [
+            {"key": "normal", "label": "", "poolType": "E_CharacterGachaPoolType_Standard"},
+            {"key": "future", "label": "", "poolType": "E_CharacterGachaPoolType_Future"}
+        ]}});
+        let types = collect_char_pool_types(parse_data(&value, "元数据").unwrap(), vec![]);
+        assert!(types.iter().any(|t| t == "E_CharacterGachaPoolType_Future"));
+        assert!(!types.iter().any(|t| t == "E_CharacterGachaPoolType_Normal"));
+    }
+
+    #[test]
+    fn 复刻记录保留版本字段和原始分页游标() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/endfield/char-rerun.json"
+        ))
+        .unwrap();
+        let response: RecordResponse<EndfieldCharRecord> =
+            serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(response.code, 0);
+        assert!(response.data.has_more);
+        assert_eq!(response.data.list.len(), 5);
+        assert_eq!(
+            response.data.list.last().unwrap().text("seqId"),
+            raw["data"]["list"][4]["seqId"].as_str().unwrap()
+        );
+        for (record, original) in response
+            .data
+            .list
+            .into_iter()
+            .zip(raw["data"]["list"].as_array().unwrap())
+        {
+            assert_eq!(record.integer("poolVersion"), Some(1));
+            assert_eq!(serde_json::to_value(record).unwrap(), *original);
+        }
+    }
+}

@@ -54,12 +54,16 @@
 - 日志里的 WebView `u8_token` 作为备用来源。
 - 角色池：
   - `GET /api/record/char/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 仅用于发现当前开放的特殊角色池；当前未开放时成功响应为 `data: []`，不能将其视为没有角色记录。
-  - 始终查询 `Special`、`Standard`、`Beginner` 三种基础 `pool_type`；角色池列表非空时，再由 `poolId` 前缀推断额外类型（如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`）。
+  - `GET /api/record/char/meta?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取 `tabs`，直接使用 `tabs[].poolType` 发现角色池类型，不能由界面 `key` 推断（`normal` 对应 `Standard`）。
+  - 将元数据中的池型、特殊池列表由 `poolId` 推断的额外类型（如 `joint_1_2_2` → `E_CharacterGachaPoolType_Joint`）与始终查询的 `Special`、`Rerun`、`Standard`、`Beginner` 合并去重；元数据未展示的新手池和复刻池仍可查询历史记录。
+  - 复刻池记录已确认包含数字字段 `poolVersion`，透明 JSON 结构直接保留该字段；导出中缺少版本的旧记录留空。
+  - `/api/record/char/rerun-counts` 返回 `poolId`、`poolName`、`imageUrl`、数字 `totalPullCount` 与布尔 `online`，仅为池级摘要；`/api/content` 返回池配置（`version_num` 为字符串），二者目前仅在 API 文档整理，不写入抽取明细。
   - `GET /api/record/char?lang=zh-cn&pool_type=<POOL_TYPE>&token=<U8_TOKEN>&server_id=1` 的 `list` 为混合条目：`kind=draw` 含完整角色字段，`kind=gift_*` 是没有 `charId` 等字段的附加奖励。应按 `kind` 使用对应的数据模型，并完整保存每条原始记录及其字段。
   - `hasMore=true` 时必须在过滤前的原始列表中取最后一条 `seqId` 作为 `seq_id`。
 - 武器池：
-  - `GET /api/record/weapon/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表。
-  - 对每个 `pool_id` 调用 `GET /api/record/weapon`；当前记录含 `kind=draw` 与 `nameText`，同时保留既有武器字段。
+  - `GET /api/record/weapon/pool?lang=zh-cn&token=<U8_TOKEN>&server_id=1` 获取池列表；最新池元素包含 `poolType`（`normal`/`rerun`）及布尔 `online`，按 `poolId` 查询所有返回的池，包括复刻池和 `online=false` 的历史池。
+  - 对每个池调用 `GET /api/record/weapon?lang=zh-cn&pool_id=<POOL_ID>&token=<U8_TOKEN>&server_id=1`；单数参数 `pool_id` 兼容普通池和复刻池。`pool_ids` 支持单个复刻池 ID，但普通池使用该参数会返回 `40000: Invalid pool_ids`。最新复刻记录样本为 `list=[]`、`hasMore=false`，应正常结束；普通武器非空记录含 `kind=draw`、`nameText`、字符串 `poolType` 和可为 null 的 `poolVersion`，所有记录继续完整保存原始字段。
+  - `/api/record/weapon/rerun-counts` 本次仅返回 `data=[]`，非空元素结构尚未确认，不用于池发现或明细存储。
   - 翻页时在原始列表中使用最后一条 `seqId` 作为 `seq_id`。
 
 ## 6. 数据模型设计
@@ -147,7 +151,7 @@
 - `gacha.endfield.<UID>.weapon[]`：该 UID 的终末地武器池原始记录数组。
 - 终末地记录在 Rust 中使用透明 JSON 对象承载，序列化回 `storage.json` 时完整保留接口字段及其 JSON 值；不为 `draw`、`gift_*` 等类型强制定义相同字段集合。
 - 读取旧版本地记录时，缺少 `kind` 的条目按历史语义视为 `draw`，无需迁移即可继续增量更新与导出。
-- 终末地 CSV/XLSX 同时提供标准化展示列与 `rawJson` 列；后者是该条记录的完整原始 JSON。
+- 终末地 CSV/XLSX 同时提供标准化展示列、可缺省的 `poolVersion` 列与 `rawJson` 列；后者保留该条记录的完整原始 JSON，包括版本字段的数字类型。
 
 ### 6.3 去重策略（不写入文件）
 - 明日方舟：`poolId + charId + gachaTs + pos`

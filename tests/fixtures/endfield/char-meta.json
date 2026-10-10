@@ -1,0 +1,24 @@
+{
+  "code": 0,
+  "data": {
+    "tabs": [
+      {
+        "key": "special",
+        "label": "",
+        "poolType": "E_CharacterGachaPoolType_Special"
+      },
+      {
+        "key": "rerun",
+        "label": "",
+        "poolType": "E_CharacterGachaPoolType_Rerun"
+      },
+      {
+        "key": "normal",
+        "label": "",
+        "poolType": "E_CharacterGachaPoolType_Standard"
+      }
+    ],
+    "beginnerPullCount": 40
+  },
+  "msg": ""
+}

@@ -1,0 +1,79 @@
+{
+  "code": 0,
+  "data": {
+    "list": [
+      {
+        "kind": "draw",
+        "poolId": "rerun_chr_yvonne",
+        "poolName": "绚丽异彩",
+        "poolVersion": 1,
+        "nameText": "安塔尔",
+        "charId": "chr_0023_antal",
+        "charName": "安塔尔",
+        "rarity": 4,
+        "isFree": false,
+        "isNew": false,
+        "gachaTs": "1790523643436",
+        "seqId": "1025"
+      },
+      {
+        "kind": "draw",
+        "poolId": "rerun_chr_yvonne",
+        "poolName": "绚丽异彩",
+        "poolVersion": 1,
+        "nameText": "安塔尔",
+        "charId": "chr_0023_antal",
+        "charName": "安塔尔",
+        "rarity": 4,
+        "isFree": false,
+        "isNew": false,
+        "gachaTs": "1790523643436",
+        "seqId": "1024"
+      },
+      {
+        "kind": "draw",
+        "poolId": "rerun_chr_yvonne",
+        "poolName": "绚丽异彩",
+        "poolVersion": 1,
+        "nameText": "萤石",
+        "charId": "chr_0022_bounda",
+        "charName": "萤石",
+        "rarity": 4,
+        "isFree": false,
+        "isNew": false,
+        "gachaTs": "1790523643436",
+        "seqId": "1023"
+      },
+      {
+        "kind": "draw",
+        "poolId": "rerun_chr_yvonne",
+        "poolName": "绚丽异彩",
+        "poolVersion": 1,
+        "nameText": "狼卫",
+        "charId": "chr_0006_wolfgd",
+        "charName": "狼卫",
+        "rarity": 5,
+        "isFree": false,
+        "isNew": false,
+        "gachaTs": "1790523643436",
+        "seqId": "1022"
+      },
+      {
+        "kind": "draw",
+        "poolId": "rerun_chr_yvonne",
+        "poolName": "绚丽异彩",
+        "poolVersion": 1,
+        "nameText": "卡契尔",
+        "charId": "chr_0020_meurs",
+        "charName": "卡契尔",
+        "rarity": 4,
+        "isFree": false,
+        "isNew": false,
+        "gachaTs": "1790523643436",
+        "seqId": "1021"
+      }
+    ],
+    "hasMore": true
+  },
+  "msg": ""
+}

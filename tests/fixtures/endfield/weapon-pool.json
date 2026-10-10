@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "data": [
+    {
+      "poolId": "weponbox_1_5_1",
+      "poolName": "幽寒申领",
+      "poolType": "normal",
+      "online": true
+    },
+    {
+      "poolId": "weponbox_1_4_2",
+      "poolName": "明曜申领",
+      "poolType": "normal",
+      "online": true
+    },
+    {
+      "poolId": "rerun_wpn_yvonne",
+      "poolName": "点绘申领",
+      "poolType": "rerun",
+      "online": true
+    },
+    {
+      "poolId": "weponbox_1_4_1",
+      "poolName": "军列申领",
+      "poolType": "normal",
+      "online": false
+    }
+  ],
+  "msg": ""
+}

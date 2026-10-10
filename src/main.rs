@@ -3,7 +3,7 @@ mod i18n;
 mod model;
 mod storage;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use api::{arknights, endfield};
 use clap::{Parser, Subcommand, ValueEnum};
 use i18n::{I18n, Lang};
@@ -33,7 +33,11 @@ enum ActionChoice {
 }
 
 #[derive(Parser, Debug)]
-#[command(name = "arknights-gacha-export", version, about = "明日方舟抽卡记录导出")]
+#[command(
+    name = "arknights-gacha-export",
+    version,
+    about = "明日方舟抽卡记录导出"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -110,11 +114,7 @@ async fn main() -> Result<()> {
     let mut storage_data = storage::load_storage()?;
 
     match cli.command {
-        Some(Commands::Update {
-            game,
-            mode,
-            token,
-        }) => {
+        Some(Commands::Update { game, mode, token }) => {
             let game = match game {
                 GameArg::Arknights => GameChoice::Arknights,
                 GameArg::Endfield => GameChoice::Endfield,
@@ -149,7 +149,15 @@ async fn main() -> Result<()> {
                 FormatArg::Xlsx => ExportFormat::Xlsx,
                 FormatArg::Csv => ExportFormat::Csv,
             };
-            run_export(&storage_data, game, &uid, format, &output_dir, &i18n, cli.dry_run)?;
+            run_export(
+                &storage_data,
+                game,
+                &uid,
+                format,
+                &output_dir,
+                &i18n,
+                cli.dry_run,
+            )?;
         }
         None => {
             let action = prompt_action_choice(&i18n)?;
@@ -275,10 +283,7 @@ fn prompt_user_choice(
         }
     }
     let input = prompt_input(i18n.prompt_index(), i18n)?;
-    let index: usize = input
-        .trim()
-        .parse()
-        .context(i18n.err_read_number())?;
+    let index: usize = input.trim().parse().context(i18n.err_read_number())?;
     if index == 0 || index > users.len() {
         return Err(anyhow!(i18n.err_invalid_index()));
     }
@@ -390,7 +395,7 @@ fn export_endfield(
                 println!("[DRY RUN] 将写入: {}", path);
             } else {
                 let mut content = String::from(
-                    "uid,nickName,type,kind,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId,rawJson\n",
+                    "uid,nickName,type,kind,poolId,poolName,itemId,itemName,itemType,rarity,isNew,isFree,gachaTs,seqId,poolVersion,rawJson\n",
                 );
                 for record in &rows {
                     let rarity = record
@@ -406,7 +411,7 @@ fn export_endfield(
                         .map(|value| value.to_string())
                         .unwrap_or_default();
                     let row = format!(
-                        "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
+                        "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n",
                         escape_csv(uid),
                         escape_csv(nick_name.unwrap_or("")),
                         escape_csv(record.record_type),
@@ -421,6 +426,7 @@ fn export_endfield(
                         escape_csv(&is_free),
                         escape_csv(&record.gacha_ts),
                         escape_csv(&record.seq_id),
+                        escape_csv(&record.pool_version),
                         escape_csv(&record.raw_json)
                     );
                     content.push_str(&row);
@@ -482,13 +488,9 @@ async fn run_update(
         GameChoice::Arknights => {
             println!("{}", i18n.start_arknights());
             let auth = arknights::authenticate(client, account_token, debug).await?;
-            let categories = arknights::fetch_categories(
-                client,
-                account_token,
-                &auth.u8_token,
-                &auth.uid,
-            )
-            .await?;
+            let categories =
+                arknights::fetch_categories(client, account_token, &auth.u8_token, &auth.uid)
+                    .await?;
             let mut all_records: Vec<ArknightsRecord> = Vec::new();
 
             let existing_keys: Option<HashSet<String>> = if mode == ExportMode::Incremental {
@@ -563,19 +565,7 @@ async fn run_update(
             };
             let stop_on_existing = mode == ExportMode::Incremental;
 
-            let char_pools = endfield::fetch_char_pools(client, &auth.u8_token).await?;
-            let mut pool_types: Vec<String> = char_pools
-                .into_iter()
-                .map(|(pool_id, _)| endfield::pool_id_to_pool_type(&pool_id))
-                .collect();
-            pool_types.sort();
-            pool_types.dedup();
-            // 补充常驻池类型（不一定会出现在 pool 列表中）
-            for t in endfield::default_char_pool_types() {
-                if !pool_types.contains(&t) {
-                    pool_types.push(t);
-                }
-            }
+            let pool_types = endfield::fetch_char_pool_types(client, &auth.u8_token).await?;
             let mut char_records: Vec<EndfieldCharRecord> = Vec::new();
             for pool_type in pool_types {
                 println!("{}", i18n.pulling_char_pool_type(&pool_type));
@@ -661,7 +651,15 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_arknights(storage_data, uid, nick_name, format, output_dir, i18n, dry_run)?;
+            export_arknights(
+                storage_data,
+                uid,
+                nick_name,
+                format,
+                output_dir,
+                i18n,
+                dry_run,
+            )?;
         }
         GameChoice::Endfield => {
             let users = storage::list_endfield_users(storage_data);
@@ -669,7 +667,15 @@ fn run_export(
                 .iter()
                 .find(|(stored_uid, _)| stored_uid == uid)
                 .and_then(|(_, name)| name.as_deref());
-            export_endfield(storage_data, uid, nick_name, format, output_dir, i18n, dry_run)?;
+            export_endfield(
+                storage_data,
+                uid,
+                nick_name,
+                format,
+                output_dir,
+                i18n,
+                dry_run,
+            )?;
         }
     }
     Ok(())
@@ -777,7 +783,8 @@ fn export_endfield_xlsx(
     worksheet.write(0, 11, "isFree")?;
     worksheet.write(0, 12, "gachaTs")?;
     worksheet.write(0, 13, "seqId")?;
-    worksheet.write(0, 14, "rawJson")?;
+    worksheet.write(0, 14, "poolVersion")?;
+    worksheet.write(0, 15, "rawJson")?;
 
     let format_none = Format::new();
     let format_five = Format::new().set_background_color("#ffbb03");
@@ -813,7 +820,8 @@ fn export_endfield_xlsx(
         };
         worksheet.write_with_format(row, 12, record.gacha_ts.as_str(), format)?;
         worksheet.write_with_format(row, 13, record.seq_id.as_str(), format)?;
-        worksheet.write_with_format(row, 14, record.raw_json.as_str(), format)?;
+        worksheet.write_with_format(row, 14, record.pool_version.as_str(), format)?;
+        worksheet.write_with_format(row, 15, record.raw_json.as_str(), format)?;
     }
 
     workbook.save(path).context(i18n.err_write_xlsx())?;
@@ -833,6 +841,7 @@ struct EndfieldExportRow {
     is_free: Option<bool>,
     gacha_ts: String,
     seq_id: String,
+    pool_version: String,
     raw_json: String,
 }
 
@@ -852,6 +861,7 @@ fn build_endfield_rows(user: &model::EndfieldUser) -> Vec<EndfieldExportRow> {
             is_free: record.bool("isFree"),
             gacha_ts: record.text("gachaTs"),
             seq_id: record.text("seqId"),
+            pool_version: record.text("poolVersion"),
             raw_json: record.raw_json(),
         });
     }
@@ -869,6 +879,7 @@ fn build_endfield_rows(user: &model::EndfieldUser) -> Vec<EndfieldExportRow> {
             is_free: None,
             gacha_ts: record.text("gachaTs"),
             seq_id: record.text("seqId"),
+            pool_version: record.text("poolVersion"),
             raw_json: record.raw_json(),
         });
     }
@@ -884,11 +895,48 @@ fn item_name(record: &model::EndfieldRecord, specific_name_key: &str) -> String 
     }
 }
 
+fn prompt_input(prompt: &str, i18n: &I18n) -> Result<String> {
+    print!("{}", prompt);
+    io::stdout().flush().context(i18n.err_flush_stdout())?;
+    let mut input = String::new();
+    io::stdin()
+        .read_line(&mut input)
+        .context(i18n.err_read_input())?;
+    if input.trim().is_empty() {
+        return Err(anyhow!(i18n.err_input_empty()));
+    }
+    Ok(input.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::build_endfield_rows;
     use crate::model::{EndfieldRecord, EndfieldUser};
     use serde_json::json;
+
+    #[test]
+    fn 复刻导出显示池版本且旧记录版本为空() {
+        let raw: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/endfield/char-rerun.json"))
+                .unwrap();
+        let record = raw["data"]["list"][0].clone();
+        let mut old_record = record.clone();
+        old_record.as_object_mut().unwrap().remove("poolVersion");
+        let user = EndfieldUser {
+            char: vec![
+                serde_json::from_value(record).unwrap(),
+                serde_json::from_value(old_record).unwrap(),
+            ],
+            ..Default::default()
+        };
+        let rows = build_endfield_rows(&user);
+        assert_eq!(rows[0].pool_version, "1");
+        assert_eq!(rows[1].pool_version, "");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&rows[0].raw_json).unwrap(),
+            raw["data"]["list"][0]
+        );
+    }
 
     #[test]
     fn 导出行保留附加奖励的类型和原始_json() {
@@ -912,19 +960,9 @@ mod tests {
         assert_eq!(rows[0].kind, "gift_intel_book");
         assert_eq!(rows[0].item_id, "");
         assert_eq!(rows[0].item_name, "寻访情报书");
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&rows[0].raw_json).unwrap(), raw);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&rows[0].raw_json).unwrap(),
+            raw
+        );
     }
-}
-
-fn prompt_input(prompt: &str, i18n: &I18n) -> Result<String> {
-    print!("{}", prompt);
-    io::stdout().flush().context(i18n.err_flush_stdout())?;
-    let mut input = String::new();
-    io::stdin()
-        .read_line(&mut input)
-        .context(i18n.err_read_input())?;
-    if input.trim().is_empty() {
-        return Err(anyhow!(i18n.err_input_empty()));
-    }
-    Ok(input.trim().to_string())
 }
